@@ -1,0 +1,180 @@
+import { z } from "zod";
+import mongoose from "mongoose";
+import { Analysis, File, Issue } from "../models/index.js";
+import { asyncRoute as route, ok } from "../middleware/http.js";
+import {
+  idSchema,
+  repositoryInput,
+  pageSchema,
+} from "../validators/repository.js";
+import { issueInput, issueUpdate } from "../validators/issues.js";
+import {
+  createDemo,
+  deleteRepository,
+  getRepository,
+  importRepository,
+  listRepositories,
+  runAnalysis,
+} from "../services/repositories.js";
+import { getAnalysis, getFileDetail, getImpact } from "../services/analyses.js";
+import { HttpError } from "../utils/errors.js";
+
+const pathQuery = z.object({ path: z.string().min(1).max(1024) });
+export const health = route((_req, res) =>
+  ok(
+    res,
+    {
+      status:
+        mongoose.connection.readyState === 1 ? "ok" : "database unavailable",
+    },
+    mongoose.connection.readyState === 1 ? 200 : 503,
+  ),
+);
+export const dashboard = route(async (_req, res) => {
+  const repos = await listRepositories();
+  const recent = await Analysis.find()
+    .sort({ createdAt: -1 })
+    .limit(10)
+    .select("-edges -cycles");
+  const latest = repos.map((r) => r.latest).filter(Boolean);
+  ok(res, {
+    repositories: repos.length,
+    files: latest.reduce((n, a) => n + (a?.fileCount || 0), 0),
+    dependencies: latest.reduce((n, a) => n + (a?.edgeCount || 0), 0),
+    cycles: latest.reduce((n, a) => n + (a?.cycleCount || 0), 0),
+    openIssues: await Issue.countDocuments({ status: { $ne: "Resolved" } }),
+    recent,
+    repos,
+  });
+});
+export const createDemoRepository = route(async (_req, res) =>
+  ok(res, await createDemo(), 201),
+);
+export const createRepository = route(async (req, res) =>
+  ok(res, await importRepository(repositoryInput.parse(req.body).url), 201),
+);
+export const getRepositories = route(async (_req, res) =>
+  ok(res, await listRepositories()),
+);
+export const repositoryDetail = route(async (req, res) =>
+  ok(res, await getRepository(idSchema.parse(req.params.id))),
+);
+export const removeRepository = route(async (req, res) => {
+  await deleteRepository(idSchema.parse(req.params.id));
+  ok(res, { deleted: true });
+});
+export const analyzeRepository = route(async (req, res) =>
+  ok(res, await runAnalysis(idSchema.parse(req.params.id)), 201),
+);
+export const repositoryAnalyses = route(async (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  await getRepository(id);
+  const { page, limit } = pageSchema.parse(req.query);
+  ok(
+    res,
+    await Analysis.find({ repositoryId: id })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select("-edges -cycles"),
+  );
+});
+export const analysisDetail = route(async (req, res) =>
+  ok(res, await getAnalysis(idSchema.parse(req.params.id))),
+);
+export const analysisFiles = route(async (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  await getAnalysis(id);
+  const { page, limit } = pageSchema.parse(req.query);
+  ok(
+    res,
+    await File.find({ analysisId: id })
+      .select("-content -imports")
+      .sort({ path: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+  );
+});
+export const analysisFile = route(async (req, res) =>
+  ok(
+    res,
+    await getFileDetail(
+      idSchema.parse(req.params.id),
+      pathQuery.parse(req.query).path,
+    ),
+  ),
+);
+export const analysisDependencies = route(async (req, res) => {
+  const a = await getAnalysis(idSchema.parse(req.params.id));
+  if (a.status !== "complete")
+    throw new HttpError(409, a.message || "Analysis unavailable");
+  ok(res, a.edges);
+});
+export const analysisCycles = route(async (req, res) => {
+  const a = await getAnalysis(idSchema.parse(req.params.id));
+  if (a.status !== "complete")
+    throw new HttpError(409, a.message || "Analysis unavailable");
+  ok(res, a.cycles);
+});
+export const analysisImpact = route(async (req, res) =>
+  ok(
+    res,
+    await getImpact(
+      idSchema.parse(req.params.id),
+      pathQuery.parse(req.query).path,
+    ),
+  ),
+);
+export const createIssue = route(async (req, res) => {
+  const input = issueInput.parse(req.body);
+  await getRepository(input.repositoryId);
+  ok(res, await Issue.create(input), 201);
+});
+export const listIssues = route(async (req, res) => {
+  const query = z
+    .object({
+      repositoryId: idSchema.optional(),
+      status: z.enum(["Open", "In Progress", "Resolved"]).optional(),
+      priority: z.enum(["Low", "Medium", "High", "Critical"]).optional(),
+      search: z.string().max(200).optional(),
+    })
+    .parse(req.query);
+  const { search, ...filter } = query;
+  const { page, limit } = pageSchema.parse(req.query);
+  ok(
+    res,
+    await Issue.find({
+      ...filter,
+      ...(search
+        ? {
+            title: {
+              $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+              $options: "i",
+            },
+          }
+        : {}),
+    })
+      .sort({ updatedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+  );
+});
+export const issueDetail = route(async (req, res) => {
+  const issue = await Issue.findById(idSchema.parse(req.params.id));
+  if (!issue) throw new HttpError(404, "Issue not found");
+  ok(res, issue);
+});
+export const updateIssue = route(async (req, res) => {
+  const issue = await Issue.findByIdAndUpdate(
+    idSchema.parse(req.params.id),
+    issueUpdate.parse(req.body),
+    { returnDocument: "after" },
+  );
+  if (!issue) throw new HttpError(404, "Issue not found");
+  ok(res, issue);
+});
+export const deleteIssue = route(async (req, res) => {
+  if (!(await Issue.findByIdAndDelete(idSchema.parse(req.params.id))))
+    throw new HttpError(404, "Issue not found");
+  ok(res, { deleted: true });
+});
