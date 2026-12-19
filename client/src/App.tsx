@@ -42,17 +42,18 @@ export default function App() {
   } = useWorkspace(tab, repository, snapshot, file);
   const allFiles = files.data || [],
     allEdges = edges.data || [];
+  const neighborPaths = new Set([selected]);
+  if (neighbors) {
+    for (const edge of allEdges) {
+      if (edge.source === selected) neighborPaths.add(edge.target);
+      if (edge.target === selected) neighborPaths.add(edge.source);
+    }
+  }
   const filtered = allFiles.filter(
     (f) =>
       f.path.toLowerCase().includes(search.toLowerCase()) &&
       (!folder || f.path.startsWith(folder)) &&
-      (!neighbors ||
-        f.path === selected ||
-        allEdges.some(
-          (e) =>
-            (e.source === selected && e.target === f.path) ||
-            (e.target === selected && e.source === f.path),
-        )),
+      (!neighbors || neighborPaths.has(f.path)),
   );
   const notify = (message: string) => {
     setToast(message);
@@ -64,6 +65,7 @@ export default function App() {
     setFile("");
     setSearch("");
     setFolder("");
+    setNeighbors(false);
     setCycle(0);
   };
   async function action(work: () => Promise<unknown>, message: string) {
@@ -117,6 +119,9 @@ export default function App() {
           : tab === "Circular Dependencies"
             ? cycles.data?.[cycle]?.path || []
             : []
+      }
+      cyclePath={
+        tab === "Circular Dependencies" ? cycles.data?.[cycle]?.path : undefined
       }
       onSelect={setFile}
     />
@@ -316,7 +321,15 @@ export default function App() {
                       onClick={() =>
                         action(
                           () =>
-                            api("/repositories/" + r._id + "/analyze", "POST"),
+                            api(
+                              "/repositories/" + r._id + "/analyze",
+                              "POST",
+                            ).then(() => {
+                              if (repoId === r._id) {
+                                setSnapshot("");
+                                setCycle(0);
+                              }
+                            }),
                           "Analysis attempt saved",
                         )
                       }
@@ -437,7 +450,7 @@ export default function App() {
                     </div>
                   )}
                   {complete && tab !== "Codebase Explorer" && (
-                    <>
+                    <Status loading={edges.isLoading} error={edges.error}>
                       <div className="toolbar">
                         <input
                           placeholder="Search graph"
@@ -531,7 +544,12 @@ export default function App() {
                                     "cycle " + (cycle === i ? "active" : "")
                                   }
                                   key={i}
-                                  onClick={() => setCycle(i)}
+                                  onClick={() => {
+                                    setCycle(i);
+                                    setSearch("");
+                                    setFolder("");
+                                    setNeighbors(false);
+                                  }}
                                 >
                                   Cycle {i + 1} · {c.length} files
                                   <br />
@@ -543,24 +561,27 @@ export default function App() {
                               )}
                             </Status>
                           ) : (
-                            <>
+                            <Status
+                              loading={detail.isLoading}
+                              error={detail.error}
+                            >
                               <p>{selected}</p>
                               <h4>Dependencies</h4>
                               {list(detail.data?.dependencies)}
                               <h4>Dependents</h4>
                               {list(detail.data?.dependents)}
-                            </>
+                            </Status>
                           )}
                         </section>
                       </div>
-                    </>
+                    </Status>
                   )}
                 </>
               )}
             </Status>
           )}
         {repo && tab === "Issues" && (
-          <Issues repo={repoId} files={allFiles} notify={notify} />
+          <Issues key={repoId} repo={repoId} files={allFiles} notify={notify} />
         )}
         {repo && tab === "Analysis History" && (
           <Status loading={history.isLoading} error={history.error}>
@@ -579,6 +600,7 @@ export default function App() {
                 <button
                   onClick={() => {
                     setSnapshot(a._id);
+                    setCycle(0);
                     setTab("Codebase Explorer");
                   }}
                 >

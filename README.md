@@ -6,7 +6,8 @@ TraceFlow helps developers understand JavaScript and TypeScript repositories, in
 
 - Public GitHub imports and immutable commit-based analysis snapshots.
 - Overview, source explorer, dependency graph, impact and cycle views, issues and history.
-- Clearly labeled predetermined sample project for demonstrating the UI before Code0 completion.
+- Static import and re-export parsing, relative import resolution, reverse dependency traversal, and directed cycle detection.
+- Clearly labeled predetermined sample project for demonstrations.
 - MongoDB persistence for repositories, snapshots, individual source files and issues.
 
 ## Stack and architecture
@@ -17,7 +18,7 @@ React, Vite, TypeScript, Tailwind, React Flow, TanStack Query, Monaco, Lucide, E
 
 Install Node.js 22 and npm, and use MongoDB Atlas, a local MongoDB service, or Docker Desktop/Engine.
 
-PowerShell: `Copy-Item .env.example .env`. Bash: `cp .env.example .env`.
+PowerShell: `Copy-Item .env.example .env`. CMD: `copy .env.example .env`. Bash: `cp .env.example .env`.
 
 ```sh
 npm install
@@ -48,6 +49,8 @@ npm test
 npm run build
 ```
 
+For isolated MongoDB integration tests and an opt-in live GitHub smoke test, see [Testing](docs/TESTING.md). Database tests require an explicit loopback `TEST_MONGODB_URI`.
+
 ## Production
 
 Run the server with `npm run start -w server` after building. Serve `client/dist` through a static web server with a reverse proxy from /api to the backend. Set CLIENT_ORIGIN to your frontend origin and supply a MongoDB connection string. This is a single-user local application. Public deployment requires authentication, ownership, and stronger abuse controls.
@@ -60,7 +63,7 @@ Run the server with `npm run start -w server` after building. Serve `client/dist
 
 ## Limitations and next steps
 
-Four analysis modules await genuine Code0 development. Real imports can save source files and report incomplete analysis; graph results require the reserved implementation. The sample fixture is explicitly labeled. Only supported JS/TS source files within configured limits are fetched. Static analysis cannot predict runtime behavior or guarantee failures. See [remaining tasks](docs/REMAINING_TASKS.md).
+The four analysis modules are implemented. Real analysis uses static ES module imports and re-exports, including type-only imports. Package imports, aliases, dynamic imports and CommonJS `require` are outside its analysis scope. Invalid or unsupported syntax fails the snapshot with the source path. Only supported JS/TS files within configured limits are retrieved. Graphs exceeding 10,000 edges, 1,000 cycles, 1,000,000 cycle-search edge inspections or the cycle output budget fail with an explicit limit message. Static analysis cannot guarantee runtime behavior or failures. See [remaining tasks](docs/REMAINING_TASKS.md).
 
 ## Screenshots
 

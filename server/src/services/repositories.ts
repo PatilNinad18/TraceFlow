@@ -34,6 +34,19 @@ export async function runAnalysis(id: string) {
   const repo = await getRepository(id);
   const result = await Analysis.create({ repositoryId: id, status: "running" });
   try {
+    if (!repo.demo) {
+      // Recheck visibility before every fetch and follow a renamed default branch.
+      const current = await metadata(
+        `https://github.com/${repo.owner}/${repo.name}`,
+      );
+      repo.set({
+        name: current.name,
+        owner: current.owner,
+        description: current.description,
+        branch: current.branch,
+      });
+      await repo.save();
+    }
     const input = repo.demo
       ? { sha: "demo-fixture-v1", files: demoFiles }
       : await sources({

@@ -15,14 +15,31 @@ export function Graph({
   edges,
   selected,
   highlight,
+  cyclePath,
   onSelect,
 }: {
   files: SourceFile[];
   edges: Edge[];
   selected: string;
   highlight: string[];
+  cyclePath?: string[];
   onSelect: (path: string) => void;
 }) {
+  const visiblePaths = useMemo(
+    () => new Set(files.map((file) => file.path)),
+    [files],
+  );
+  const highlightedPaths = useMemo(() => new Set(highlight), [highlight]);
+  const cycleEdges = useMemo(
+    () =>
+      cyclePath &&
+      new Set(
+        cyclePath
+          .slice(1)
+          .map((target, i) => JSON.stringify([cyclePath[i], target])),
+      ),
+    [cyclePath],
+  );
   const nodes = useMemo<Node[]>(
     () =>
       files.map((f, i) => ({
@@ -34,7 +51,7 @@ export function Graph({
           background:
             selected === f.path
               ? "#3730a3"
-              : highlight.includes(f.path)
+              : highlightedPaths.has(f.path)
                 ? "#713f12"
                 : "#202633",
           border: "1px solid " + (selected === f.path ? "#a5b4fc" : "#48536a"),
@@ -43,30 +60,30 @@ export function Graph({
         },
         selected: selected === f.path,
       })),
-    [files, selected, highlight],
+    [files, selected, highlightedPaths],
   );
   const flowEdges = useMemo<FlowEdge[]>(
     () =>
       edges
-        .filter(
-          (e) =>
-            files.some((f) => f.path === e.source) &&
-            files.some((f) => f.path === e.target),
-        )
+        .filter((e) => visiblePaths.has(e.source) && visiblePaths.has(e.target))
         .map((e) => ({
-          id: e.source + "→" + e.target,
+          id: JSON.stringify([e.source, e.target]),
           source: e.source,
           target: e.target,
           markerEnd: { type: MarkerType.ArrowClosed },
           style: {
-            stroke:
-              highlight.includes(e.source) && highlight.includes(e.target)
-                ? "#fbbf24"
-                : "#74829d",
+            stroke: (
+              cycleEdges
+                ? cycleEdges.has(JSON.stringify([e.source, e.target]))
+                : highlightedPaths.has(e.source) &&
+                  highlightedPaths.has(e.target)
+            )
+              ? "#fbbf24"
+              : "#74829d",
             strokeWidth: 1.6,
           },
         })),
-    [edges, files, highlight],
+    [edges, visiblePaths, highlightedPaths, cycleEdges],
   );
   return (
     <div className="graph">

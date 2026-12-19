@@ -22,3 +22,5 @@ Base /api. Success responses use {data}; errors use {error:{message}}. IDs are M
 | GET, PATCH, DELETE | /issues/:id                   | Read/update/delete                |
 
 Issue create fields: repositoryId, title, description, priority (Low, Medium, High, Critical), status (Open, In Progress, Resolved), files array. List supports repositoryId, search, status, priority, page, limit. Invalid input returns 400, missing resources 404, unavailable analysis 409, rate limit 429, GitHub failures 502, readiness failure 503.
+
+The analyze endpoint creates a snapshot (201). Check the returned `status` and `message` for completion, syntax errors, GitHub access problems or configured resource limits. Dependency, cycle and impact results are available for completed snapshots. An unavailable snapshot returns 409 from those result endpoints. Previously imported repositories are rechecked for public visibility before any source retrieval.

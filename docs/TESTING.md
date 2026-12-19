@@ -1,7 +1,49 @@
 # Testing
 
-Run npm test for both workspaces. Supertest validates the HTTP layer, GitHub calls are mocked, persistence orchestration tests stub Mongoose queries, and React Testing Library covers loading and errors. The reserved algorithm cases use test.todo until Code0 implementation. Set TEST_MONGODB_URI to a running MongoDB instance to enable isolated database integration tests (CI supplies a MongoDB service). Browser workflow verification also requires a running MongoDB instance. Do not count pending tests as passed.
+Run `npm test` for both workspaces. Supertest covers the API with mocked GitHub calls. Algorithm tests exercise real parser, resolver, reverse BFS and cycle detection implementations. React Testing Library checks frontend states.
 
-## Foundation verification
+## Local MongoDB integration tests
 
-The implemented server suite passed 12 tests with an isolated temporary MongoDB instance, including both persistence workflows. The client suite passed 2 tests. Eight algorithm cases remain pending. The sample workflow was also exercised in a browser, including dashboard data, source rendering, impact and cycle views, issue creation and updates, and snapshot history. No Code0 algorithm test result is claimed.
+The database suite is skipped unless `TEST_MONGODB_URI` is set. CI supplies its own MongoDB service. For local tests, run a dedicated disposable instance in Docker (port 27018 keeps it separate from the normal local development database):
+
+```sh
+docker run --rm -d --name traceflow-test-mongo -p 127.0.0.1:27018:27017 --tmpfs /data/db mongo:7
+```
+
+PowerShell:
+
+```powershell
+$env:TEST_MONGODB_URI = "mongodb://127.0.0.1:27018"
+npm test
+```
+
+CMD:
+
+```cmd
+set TEST_MONGODB_URI=mongodb://127.0.0.1:27018
+npm test
+```
+
+For Bash, use `export TEST_MONGODB_URI=mongodb://127.0.0.1:27018` before running tests.
+
+The suite rejects Atlas URLs, remote hosts, credentials, database names and URI options. It opens a new Mongoose connection with a unique `traceflow_test_<random>` database name. Cleanup checks the exact database name before dropping it. Tests connect exclusively through `TEST_MONGODB_URI`. Use a dedicated MongoDB process with a separate data directory and port.
+
+## Live GitHub workflow
+
+This opt-in smoke test uses the real GitHub REST API with the backend `GITHUB_TOKEN` from the environment or root `.env`, when configured. It verifies repository import, a complete analysis snapshot, file metadata, edges, cycles, impact, issue CRUD, and history in the isolated database. It prints the observed results and closes the test database.
+
+```sh
+npm run test:live -w server -- https://github.com/owner/repository
+```
+
+The live test requires the same `TEST_MONGODB_URI` and a public repository within the configured source and graph limits. GitHub availability and limits can affect the result.
+
+When finished with your disposable test container, stop it with `docker stop traceflow-test-mongo`.
+
+## Independent review verification
+
+- The initial local baseline reported 40 server tests and 2 client tests passing, with 3 database tests skipped because no test URI was configured.
+- With a disposable MongoDB instance, the reviewed server suite passed all 55 tests, including persistence and database isolation cases. The client suite passed all 6 tests, including graph filters and exact cycle highlighting using a mocked React Flow renderer, snapshot navigation, and issue changes.
+- A real GitHub smoke test completed for `PatilNinad18/TimeBoard` at commit `c2dc04af19181eada7985190a919bcd0d2fef986`. Observed results were 84 files, 111 edges, and zero detected cycles. `backend/db/database.js` had 14 direct and 2 transitive dependents at a maximum depth of 2. Issue CRUD and analysis history passed in the disposable database.
+- The same live workflow completed for `PatilNinad18/TraceFlow` at commit `af3b7a8b31319d0d3ab263dd68f1099413fcd93f`, with 41 files, 70 edges and zero cycles. `client/src/layouts/Sidebar.tsx` had 1 direct and 1 transitive dependent at a maximum depth of 2. Issue CRUD and history passed again.
+- The isolated application started, but the browser control connection failed to attach. Component tests covered application logic. Visual layout and native Monaco/React Flow gestures remain outstanding for this review.

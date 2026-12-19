@@ -1,7 +1,13 @@
 import { env } from "../config/env.js";
 import { HttpError } from "../utils/errors.js";
 import type { SourceFile } from "../analysis/types.js";
-async function request<T>(path: string): Promise<T> {
+async function request<T>(
+  path: string,
+  deadline = Date.now() + 15_000,
+): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0)
+    throw new HttpError(504, "GitHub source retrieval timed out");
   let response: Response;
   try {
     response = await fetch("https://api.github.com" + path, {
@@ -11,13 +17,22 @@ async function request<T>(path: string): Promise<T> {
           ? { Authorization: "Bearer " + env.GITHUB_TOKEN }
           : {}),
       },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(Math.min(15_000, remaining)),
     });
   } catch {
     throw new HttpError(502, "GitHub network request failed");
   }
-  if (response.status === 403 || response.status === 429)
+  if (
+    response.status === 429 ||
+    (response.status === 403 &&
+      (response.headers.get("x-ratelimit-remaining") === "0" ||
+        response.headers.has("retry-after")))
+  )
     throw new HttpError(429, "GitHub access denied or rate limit reached");
+  if (response.status === 403)
+    throw new HttpError(403, "GitHub denied access to this resource");
+  if (response.status === 401)
+    throw new HttpError(401, "GitHub rejected the configured token");
   if (response.status === 404)
     throw new HttpError(404, "GitHub repository or resource unavailable");
   if (!response.ok)
@@ -48,21 +63,29 @@ export async function sources(repo: {
   name: string;
   branch: string;
 }) {
+  const deadline = Date.now() + 120_000;
   const base = `/repos/${repo.owner}/${repo.name}`;
   const commit = await request<{
     sha: string;
     commit: { tree: { sha: string } };
-  }>(base + "/commits/" + encodeURIComponent(repo.branch));
+  }>(base + "/commits/" + encodeURIComponent(repo.branch), deadline);
   const tree = await request<{
     truncated: boolean;
-    tree: { path: string; type: string; size: number; sha: string }[];
-  }>(base + "/git/trees/" + commit.commit.tree.sha + "?recursive=1");
+    tree: {
+      path: string;
+      type: string;
+      mode?: string;
+      size: number;
+      sha: string;
+    }[];
+  }>(base + "/git/trees/" + commit.commit.tree.sha + "?recursive=1", deadline);
   if (tree.truncated)
     throw new HttpError(422, "Repository tree exceeds GitHub limits");
   const entries = tree.tree.filter(
     (f) =>
       f.type === "blob" &&
-      /\.[cm]?[jt]sx?$/.test(f.path) &&
+      f.mode !== "120000" &&
+      /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(f.path) &&
       !/(^|\/)(node_modules|dist|build|coverage|generated|vendor)(\/|$)|\.min\./i.test(
         f.path,
       ),
@@ -74,16 +97,32 @@ export async function sources(repo: {
   )
     throw new HttpError(422, "Repository exceeds configured source limits");
   const files: SourceFile[] = [];
+  let downloadedBytes = 0;
   for (const entry of entries) {
     const blob = await request<{ content: string; encoding: string }>(
       base + "/git/blobs/" + entry.sha,
+      deadline,
     );
+    if (blob.encoding !== "base64")
+      throw new HttpError(502, "GitHub returned unsupported source encoding");
     const buffer = Buffer.from(blob.content, "base64");
+    downloadedBytes += buffer.length;
+    if (
+      buffer.length > env.MAX_FILE_BYTES ||
+      downloadedBytes > env.MAX_TOTAL_BYTES
+    )
+      throw new HttpError(422, "Repository exceeds configured source limits");
     if (buffer.includes(0)) continue;
+    let content: string;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+      continue;
+    }
     files.push({
       path: entry.path,
       size: buffer.length,
-      content: buffer.toString("utf8"),
+      content,
     });
   }
   return { sha: commit.sha, files };

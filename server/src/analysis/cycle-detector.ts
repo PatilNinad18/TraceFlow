@@ -1,4 +1,10 @@
 import type { Cycle, Edge } from "./types.js";
+import { HttpError } from "../utils/errors.js";
+
+// Enumeration can be exponential even inside a small strongly connected component.
+const MAX_CYCLES = 1_000;
+const MAX_SEARCH_STEPS = 1_000_000;
+const MAX_CYCLE_BYTES = 4_000_000;
 
 /** Find directed cycles, returning closed paths and lengths without rotational duplicates. Include self-loops. */
 export function detectCycles(
@@ -38,6 +44,13 @@ export function detectCycles(
   }
 
   const cycles: Cycle[] = [];
+  let searchSteps = 0;
+  let cycleBytes = 0;
+  const exceeded = () =>
+    new HttpError(
+      422,
+      "Circular dependency enumeration exceeds analysis limits",
+    );
   for (const path of finished.reverse()) {
     if (visited.has(path)) continue;
     const component = new Set<string>();
@@ -50,9 +63,14 @@ export function detectCycles(
       // is local to the current trail so overlapping cycles remain visible.
       function search(current: string) {
         for (const target of outgoing.get(current)!) {
+          if (++searchSteps > MAX_SEARCH_STEPS) throw exceeded();
           if (!component.has(target) || target < start) continue;
           if (target === start) {
-            cycles.push({ path: [...trail, start], length: trail.length });
+            const cycle = { path: [...trail, start], length: trail.length };
+            cycleBytes += Buffer.byteLength(JSON.stringify(cycle));
+            if (cycles.length >= MAX_CYCLES || cycleBytes > MAX_CYCLE_BYTES)
+              throw exceeded();
+            cycles.push(cycle);
           } else if (!onTrail.has(target)) {
             trail.push(target);
             onTrail.add(target);

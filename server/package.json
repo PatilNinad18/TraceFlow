@@ -6,7 +6,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src"
+    "test": "vitest run src",
+    "test:live": "tsx src/tests/live-workflow.ts"
   },
   "dependencies": {
     "@babel/parser": "^7.26.10",

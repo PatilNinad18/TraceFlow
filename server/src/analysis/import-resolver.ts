@@ -1,6 +1,15 @@
 import { posix } from "node:path";
 
-const extensions = [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"];
+const extensions = [
+  ".js",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+];
 
 /** Resolve a relative specifier against repository POSIX paths, including supported extensions and index files. Return null for external or unresolved modules. */
 export function resolveImport(
@@ -18,7 +27,21 @@ export function resolveImport(
   const directoryOnly = /\/$|(?:^|\/)\.{1,2}$/.test(specifier);
   if (!directoryOnly) {
     if (paths.has(base)) return base;
-    if (!posix.extname(base)) {
+    const extension = posix.extname(base);
+    // TypeScript ESM commonly imports the emitted JavaScript filename.
+    if (/\.(?:[cm]?ts|tsx)$/.test(importer)) {
+      const substitutions: Record<string, string[]> = {
+        ".js": [".ts", ".tsx"],
+        ".jsx": [".tsx"],
+        ".mjs": [".mts"],
+        ".cjs": [".cts"],
+      };
+      for (const replacement of substitutions[extension] ?? []) {
+        const candidate = base.slice(0, -extension.length) + replacement;
+        if (paths.has(candidate)) return candidate;
+      }
+    }
+    if (!extensions.includes(extension)) {
       for (const extension of extensions) {
         const candidate = base + extension;
         if (paths.has(candidate)) return candidate;

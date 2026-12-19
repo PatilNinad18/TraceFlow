@@ -41,7 +41,11 @@ describe("dependency parser", () => {
       "export const View = (props: Props) => <div>{props.label}</div>;",
     ].join("\n");
     expect(
-      parseDependencies({ path: "src/View.tsx", content, size: content.length }),
+      parseDependencies({
+        path: "src/View.tsx",
+        content,
+        size: content.length,
+      }),
     ).toEqual([
       { specifier: "./props", kind: "import" },
       { specifier: "./state", kind: "export" },
@@ -104,14 +108,47 @@ describe("import resolver", () => {
     expect(resolveImport("src/main.js", "./nested", paths)).toBe(
       "src/nested/index.ts",
     );
-    expect(resolveImport("src/nested/index.ts", "..", paths)).toBe("src/index.js");
+    expect(resolveImport("src/nested/index.ts", "..", paths)).toBe(
+      "src/index.js",
+    );
     expect(resolveImport("src/main.js", "..", paths)).toBe("index.js");
+  });
+
+  test("resolves TypeScript ESM output extensions and dotted module names", () => {
+    const paths = new Set([
+      "src/engine.ts",
+      "src/main.mts",
+      "src/helper.cts",
+      "src/file.test.ts",
+    ]);
+    expect(resolveImport("src/main.ts", "./engine.js", paths)).toBe(
+      "src/engine.ts",
+    );
+    expect(resolveImport("src/main.ts", "./main.mjs", paths)).toBe(
+      "src/main.mts",
+    );
+    expect(resolveImport("src/main.ts", "./helper.cjs", paths)).toBe(
+      "src/helper.cts",
+    );
+    expect(resolveImport("src/main.ts", "./file.test", paths)).toBe(
+      "src/file.test.ts",
+    );
+    expect(resolveImport("src/main.js", "./engine.js", paths)).toBeNull();
+    paths.add("src/engine.js");
+    expect(resolveImport("src/main.ts", "./engine.js", paths)).toBe(
+      "src/engine.js",
+    );
   });
 
   test.each(["./missing", "./A", "./a.ts", "react", "/src/a.js", "../../a"])(
     "returns null for an unresolved or external specifier %s",
     (specifier) => {
-      const paths = new Set([...repositoryPaths, "react", "/src/a.js", "../a.js"]);
+      const paths = new Set([
+        ...repositoryPaths,
+        "react",
+        "/src/a.js",
+        "../a.js",
+      ]);
       expect(resolveImport("src/main.js", specifier, paths)).toBeNull();
     },
   );
@@ -158,21 +195,38 @@ describe("impact analyzer", () => {
     });
   });
 
-  test.each(["disconnected", "self"])("returns no dependents for %s", (file) => {
-    expect(analyzeImpact(file, complexEdges)).toEqual({
-      file,
-      direct: [],
-      transitive: [],
-      depths: {},
-      maxDepth: 0,
-    });
-  });
+  test.each(["disconnected", "self"])(
+    "returns no dependents for %s",
+    (file) => {
+      expect(analyzeImpact(file, complexEdges)).toEqual({
+        file,
+        direct: [],
+        transitive: [],
+        depths: {},
+        maxDepth: 0,
+      });
+    },
+  );
 });
 
 describe("cycle detector", () => {
+  test("rejects dense graphs before exhausting resources", () => {
+    const paths = Array.from({ length: 10 }, (_, i) => `file-${i}`);
+    const edges = paths.flatMap((source) =>
+      paths
+        .filter((target) => target !== source)
+        .map((target) => ({ source, target })),
+    );
+    expect(() => detectCycles(paths, edges)).toThrow(
+      "Circular dependency enumeration exceeds analysis limits",
+    );
+  });
   test("reports each closed cycle and self-loop once despite duplicate edges", () => {
     expect(
-      detectCycles(complexPaths, [...complexEdges, { source: "c", target: "b" }]),
+      detectCycles(complexPaths, [
+        ...complexEdges,
+        { source: "c", target: "b" },
+      ]),
     ).toEqual([
       { path: ["self", "self"], length: 1 },
       { path: ["b", "c", "b"], length: 2 },
@@ -182,26 +236,35 @@ describe("cycle detector", () => {
   test("finds overlapping cycles and distinguishes opposite directions", () => {
     const paths = ["c", "b", "a"];
     const edges = paths.flatMap((source) =>
-      paths.filter((target) => target !== source).map((target) => ({ source, target })),
+      paths
+        .filter((target) => target !== source)
+        .map((target) => ({ source, target })),
     );
     const cycles = detectCycles(paths, edges);
     expect(cycles).toHaveLength(5);
-    expect(cycles).toEqual(expect.arrayContaining([
-      { path: ["a", "b", "a"], length: 2 },
-      { path: ["a", "c", "a"], length: 2 },
-      { path: ["b", "c", "b"], length: 2 },
-      { path: ["a", "b", "c", "a"], length: 3 },
-      { path: ["a", "c", "b", "a"], length: 3 },
-    ]));
+    expect(cycles).toEqual(
+      expect.arrayContaining([
+        { path: ["a", "b", "a"], length: 2 },
+        { path: ["a", "c", "a"], length: 2 },
+        { path: ["b", "c", "b"], length: 2 },
+        { path: ["a", "b", "c", "a"], length: 3 },
+        { path: ["a", "c", "b", "a"], length: 3 },
+      ]),
+    );
   });
 
   test("reports no cycles in a branching DAG with a disconnected file", () => {
-    expect(detectCycles(["a", "b", "c", "d", "isolated"], [
-      { source: "a", target: "b" },
-      { source: "a", target: "c" },
-      { source: "b", target: "d" },
-      { source: "c", target: "d" },
-    ])).toEqual([]);
+    expect(
+      detectCycles(
+        ["a", "b", "c", "d", "isolated"],
+        [
+          { source: "a", target: "b" },
+          { source: "a", target: "c" },
+          { source: "b", target: "d" },
+          { source: "c", target: "d" },
+        ],
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -222,11 +285,29 @@ test("analyzes source into resolved edges and a closed cycle", () => {
       { source: "src/a.js", target: "src/nested/index.js" },
       { source: "src/nested/index.js", target: "src/a.js" },
     ],
-    cycles: [{ path: ["src/a.js", "src/nested/index.js", "src/a.js"], length: 2 }],
+    cycles: [
+      { path: ["src/a.js", "src/nested/index.js", "src/a.js"], length: 2 },
+    ],
   });
 });
 
 test("demo data is predetermined", () => {
   expect(demoImpact("src/config.js").maxDepth).toBe(3);
   expect(demoCycles[0].length).toBe(2);
+});
+
+test("engine deduplicates edges and identifies malformed source", () => {
+  const makeFile = (path: string, content: string) => ({
+    path,
+    content,
+    size: Buffer.byteLength(content),
+  });
+  const result = analyze([
+    makeFile("src/a.ts", 'import "./b.js"; export * from "./b";'),
+    makeFile("src/b.ts", "export const b = 1;"),
+  ]);
+  expect(result.edges).toEqual([{ source: "src/a.ts", target: "src/b.ts" }]);
+  expect(() => analyze([makeFile("broken.ts", "import { broken")])).toThrow(
+    "Unable to parse source file: broken.ts",
+  );
 });

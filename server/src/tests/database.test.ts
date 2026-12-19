@@ -1,30 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import mongoose from "mongoose";
 import request from "supertest";
 import { app } from "../app.js";
 import { Repository, Analysis, File, Issue } from "../models/index.js";
 import * as engine from "../analysis/engine.js";
 import { NotImplementedError } from "../utils/errors.js";
+import { connectTestDatabase, closeTestDatabase } from "./test-database.js";
 const uri = process.env.TEST_MONGODB_URI;
 describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
-  const created: string[] = [];
+  let dbName: string | undefined;
   beforeAll(async () => {
-    await mongoose.connect(uri!, {
-      dbName: "traceflow_test_" + Date.now(),
-      serverSelectionTimeoutMS: 5000,
-    });
+    dbName = await connectTestDatabase(uri!);
   });
   afterAll(async () => {
-    for (const id of created)
-      await request(app).delete("/api/repositories/" + id);
-    await mongoose.disconnect();
+    if (dbName) await closeTestDatabase(dbName);
   });
-  test.each(["complete", "incomplete"])("imports a public repo and persists a %s snapshot", async (status) => {
-    const sourceA = 'import "./b";';
-    const sourceB = 'import "./a.js";';
-    const mock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
+  test.each(["complete", "incomplete"])(
+    "imports a public repo and persists a %s snapshot",
+    async (status) => {
+      const sourceA = 'import "./b";';
+      const sourceB = 'import "./a.js";';
+      const metadata = () =>
         new Response(
           JSON.stringify({
             name: `example-${status}`,
@@ -33,90 +28,136 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
             default_branch: "main",
             private: false,
           }),
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ sha: "commit", commit: { tree: { sha: "tree" } } }),
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            truncated: false,
-            tree: [
-              { path: "src/a.js", type: "blob", size: Buffer.byteLength(sourceA), sha: "blob-a" },
-              { path: "src/b.js", type: "blob", size: Buffer.byteLength(sourceB), sha: "blob-b" },
-            ],
-          }),
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            content: Buffer.from(sourceA).toString("base64"),
-            encoding: "base64",
-          }),
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            content: Buffer.from(sourceB).toString("base64"),
-            encoding: "base64",
-          }),
-        ),
-      );
-    const unavailable = status === "incomplete"
-      ? vi.spyOn(engine, "analyze").mockImplementationOnce(() => {
-          throw new NotImplementedError("Analysis stage");
-        })
-      : undefined;
-    try {
-      const response = await request(app)
-        .post("/api/repositories")
-        .send({ url: `https://github.com/test/example-${status}` });
-      expect(response.status).toBe(201);
-      const id = response.body.data._id;
-      created.push(id);
-      const analyzed = await request(app).post(
-        "/api/repositories/" + id + "/analyze",
-      );
-      expect(analyzed.status).toBe(201);
-      expect(analyzed.body.data.status).toBe(status);
-      const analysisId = analyzed.body.data._id;
-      expect(
-        await File.countDocuments({ analysisId }),
-      ).toBe(2);
-      const dependencies = await request(app).get(`/api/analyses/${analysisId}/dependencies`);
-      const cycles = await request(app).get(`/api/analyses/${analysisId}/cycles`);
-      if (status === "incomplete") {
-        expect(dependencies.status).toBe(409);
-        expect(cycles.status).toBe(409);
-        return;
+        );
+      const mock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(metadata())
+        .mockResolvedValueOnce(metadata())
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              sha: "commit",
+              commit: { tree: { sha: "tree" } },
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              truncated: false,
+              tree: [
+                {
+                  path: "src/a.js",
+                  type: "blob",
+                  size: Buffer.byteLength(sourceA),
+                  sha: "blob-a",
+                },
+                {
+                  path: "src/b.js",
+                  type: "blob",
+                  size: Buffer.byteLength(sourceB),
+                  sha: "blob-b",
+                },
+              ],
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              content: Buffer.from(sourceA).toString("base64"),
+              encoding: "base64",
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              content: Buffer.from(sourceB).toString("base64"),
+              encoding: "base64",
+            }),
+          ),
+        );
+      const unavailable =
+        status === "incomplete"
+          ? vi.spyOn(engine, "analyze").mockImplementationOnce(() => {
+              throw new NotImplementedError("Analysis stage");
+            })
+          : undefined;
+      try {
+        const response = await request(app)
+          .post("/api/repositories")
+          .send({ url: `https://github.com/test/example-${status}` });
+        expect(response.status).toBe(201);
+        const id = response.body.data._id;
+        const analyzed = await request(app).post(
+          "/api/repositories/" + id + "/analyze",
+        );
+        expect(analyzed.status).toBe(201);
+        expect(analyzed.body.data.status).toBe(status);
+        const analysisId = analyzed.body.data._id;
+        expect(await File.countDocuments({ analysisId })).toBe(2);
+        const dependencies = await request(app).get(
+          `/api/analyses/${analysisId}/dependencies`,
+        );
+        const cycles = await request(app).get(
+          `/api/analyses/${analysisId}/cycles`,
+        );
+        if (status === "incomplete") {
+          expect(dependencies.status).toBe(409);
+          expect(cycles.status).toBe(409);
+          return;
+        }
+        expect(dependencies.status).toBe(200);
+        expect(dependencies.body.data).toEqual([
+          { source: "src/a.js", target: "src/b.js" },
+          { source: "src/b.js", target: "src/a.js" },
+        ]);
+        expect(cycles.status).toBe(200);
+        expect(cycles.body.data).toEqual([
+          { path: ["src/a.js", "src/b.js", "src/a.js"], length: 2 },
+        ]);
+        const impact = await request(app)
+          .get(`/api/analyses/${analysisId}/impact`)
+          .query({ path: "src/a.js" });
+        expect(impact.status).toBe(200);
+        expect(impact.body.data).toEqual({
+          file: "src/a.js",
+          direct: ["src/b.js"],
+          transitive: [],
+          depths: { "src/b.js": 1 },
+          maxDepth: 1,
+        });
+      } finally {
+        unavailable?.mockRestore();
+        mock.mockRestore();
       }
-      expect(dependencies.status).toBe(200);
-      expect(dependencies.body.data).toEqual([
-        { source: "src/a.js", target: "src/b.js" },
-        { source: "src/b.js", target: "src/a.js" },
-      ]);
-      expect(cycles.status).toBe(200);
-      expect(cycles.body.data).toEqual([
-        { path: ["src/a.js", "src/b.js", "src/a.js"], length: 2 },
-      ]);
-      const impact = await request(app)
-        .get(`/api/analyses/${analysisId}/impact`)
-        .query({ path: "src/a.js" });
-      expect(impact.status).toBe(200);
-      expect(impact.body.data).toEqual({
-        file: "src/a.js",
-        direct: ["src/b.js"],
-        transitive: [],
-        depths: { "src/b.js": 1 },
-        maxDepth: 1,
-      });
+    },
+  );
+  test("rejects reanalysis when an imported repository becomes private", async () => {
+    const repository = await Repository.create({
+      url: "https://github.com/test/private-after-import",
+      name: "private-after-import",
+      owner: "test",
+      branch: "main",
+    });
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ private: true })));
+    try {
+      const result = await request(app).post(
+        `/api/repositories/${repository.id}/analyze`,
+      );
+      expect(result.status).toBe(201);
+      expect(result.body.data.status).toBe("failed");
+      expect(result.body.data.message).toBe(
+        "Only public repositories are supported",
+      );
+      expect(mock).toHaveBeenCalledTimes(1);
+      expect(
+        await File.countDocuments({ analysisId: result.body.data._id }),
+      ).toBe(0);
     } finally {
-      unavailable?.mockRestore();
       mock.mockRestore();
     }
   });
@@ -124,7 +165,6 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     const demo = await request(app).post("/api/repositories/demo");
     expect(demo.status).toBe(201);
     const id = demo.body.data._id;
-    created.push(id);
     const history = await request(app).get(
       "/api/repositories/" + id + "/analyses",
     );
