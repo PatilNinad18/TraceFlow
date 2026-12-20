@@ -8,7 +8,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
       </span>
       {!compact && (
         <span className="brand-name">
-          TraceFlow<small>CODE INTELLIGENCE</small>
+          Tracelyt<small>CODE INTELLIGENCE</small>
         </span>
       )}
     </span>

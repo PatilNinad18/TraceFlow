@@ -9,7 +9,7 @@ self.MonacoEnvironment = {
       : new EditorWorker(),
 };
 loader.config({ monaco });
-monaco.editor.defineTheme("traceflow-obsidian", {
+monaco.editor.defineTheme("tracelyt-obsidian", {
   base: "vs-dark",
   inherit: true,
   rules: [{ token: "comment", foreground: "969087" }],
@@ -34,7 +34,7 @@ export default function SourceViewer({
     <div className="editor-host">
       <Editor
         height="100%"
-        theme="traceflow-obsidian"
+        theme="tracelyt-obsidian"
         language={
           /\.(?:[cm]?ts|tsx)$/i.test(path) ? "typescript" : "javascript"
         }

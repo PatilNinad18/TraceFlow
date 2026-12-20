@@ -1,4 +1,4 @@
-name: TraceFlow CI
+name: Tracelyt CI
 on: [push, pull_request]
 jobs:
   verify:

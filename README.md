@@ -1,20 +1,20 @@
-# TraceFlow
+# Tracelyt
 
 **Codebase intelligence and change impact analyzer for JavaScript and TypeScript repositories.**
 
-TraceFlow is a full-stack MERN application that imports a public GitHub repository or ZIP archive, analyzes its source code, and turns internal imports into an interactive dependency graph. Developers can explore files, trace potential change impact, detect circular dependencies, manage engineering issues, and revisit previous analysis snapshots.
+Tracelyt is a full-stack MERN application that imports a public GitHub repository or ZIP archive, analyzes its source code, and turns internal imports into an interactive dependency graph. Developers can explore files, trace potential change impact, detect circular dependencies, manage engineering issues, and revisit previous analysis snapshots.
 
 Prepared for Frigga Cloud's Software Developer Intern assessment.
 
-[**GitHub repository**](https://github.com/PatilNinad18/TraceFlow) · [Code0 development experience](docs/CODE0_EXPERIENCE.md) · [API reference](docs/API.md)
+[**GitHub repository**](https://github.com/PatilNinad18/TraceFlow) · [Code0 development experience](CODE0_EXPERIENCE.md) · [API reference](docs/API.md)
 
 **Demonstration video** — _Recording link to be added before submission._
 
-![TraceFlow application landing page](docs/screenshots/landing.png)
+![Tracelyt application landing page with its original TraceFlow branding](docs/screenshots/landing.png)
 
 ## Problem statement
 
-As a codebase grows, it becomes difficult to determine which files depend on one another, which modules may be affected by a change, and where circular imports introduce coupling. TraceFlow provides a visual, repository-level view of these relationships using static analysis of the actual source files. It helps developers identify potential regression-test targets and understand unfamiliar projects.
+As a codebase grows, it becomes difficult to determine which files depend on one another, which modules may be affected by a change, and where circular imports introduce coupling. Tracelyt provides a visual, repository-level view of these relationships using static analysis of the actual source files. It helps developers identify potential regression-test targets and understand unfamiliar projects.
 
 ## Key features
 
@@ -28,7 +28,7 @@ As a codebase grows, it becomes difficult to determine which files depend on one
 
 ## Application screenshots
 
-These are captures of the running TraceFlow application. The repository-analysis screens below show `PatilNinad18/ProjectResumeAnalyzer`.
+These captures show the running application under its original TraceFlow branding. The repository-analysis screens below show `PatilNinad18/ProjectResumeAnalyzer`.
 
 | Repository analysis progress                                                                                                                            | File-level dependency graph                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -154,7 +154,7 @@ docker compose up -d
 
 For MongoDB Atlas or another existing MongoDB service, set `MONGODB_URI` to the appropriate connection string. Keep credentials and GitHub tokens in the local gitignored `.env` file.
 
-### 3. Run TraceFlow
+### 3. Run Tracelyt
 
 ```bash
 npm run dev
@@ -232,7 +232,7 @@ Both workflows also passed file and graph retrieval, impact, issue CRUD and hist
 
 ## AI development experience — Code0
 
-Code0 assisted with the planning and implementation of TraceFlow's analysis core across five documented development activities.
+Code0 assisted with the planning and implementation of Tracelyt's analysis core across five documented development activities, during its development as TraceFlow.
 
 1. **Codebase exploration** — Understand the existing engine, data contracts, API flow and missing coverage.
 2. **Babel AST extraction** — Plan and implement ordered static imports and re-export extraction.
@@ -242,7 +242,7 @@ Code0 assisted with the planning and implementation of TraceFlow's analysis core
 
 The original Code0 plans and completion reports were compared with the actual source and Git history. Subsequent Codex-assisted review independently verified the implementations and addressed integration, database testing, resource limits and later product enhancements. The detailed account includes genuine prompts, planned approaches, test evidence, tooling issues and separate attribution of the subsequent fixes.
 
-Read the full [CODE0_EXPERIENCE.md](docs/CODE0_EXPERIENCE.md).
+Read the full [CODE0_EXPERIENCE.md](CODE0_EXPERIENCE.md).
 
 ## Security and resource limits
 
@@ -269,7 +269,7 @@ See [architecture](docs/ARCHITECTURE.md) and [implementation decisions](docs/IMP
 - Static dependency reachability indicates potential change impact. Runtime behavior and business impact require additional investigation.
 - Large or densely cyclic repositories can exceed configured limits and receive an explicit failed-analysis diagnostic.
 - Asynchronous analysis runs within a single backend process. A durable job queue and additional graph virtualization would help at larger scale.
-- TraceFlow is designed for local, single-user use. Public multi-user deployment requires authentication, authorization, ownership isolation and additional abuse protection.
+- Tracelyt is designed for local, single-user use. Public multi-user deployment requires authentication, authorization, ownership isolation and additional abuse protection.
 
 ## Repository structure
 

@@ -21,12 +21,12 @@ const port = Number(
     4000,
 );
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error("Invalid TraceFlow API port. Check PORT in your .env file.");
+  throw new Error("Invalid Tracelyt API port. Check PORT in your .env file.");
 }
 
 const healthUrl = `http://127.0.0.1:${port}/api/health`;
 const deadline = Date.now() + 60_000;
-console.log(`Waiting for TraceFlow API and MongoDB on port ${port}...`);
+console.log(`Waiting for Tracelyt API and MongoDB on port ${port}...`);
 
 let ready = false;
 while (Date.now() < deadline) {
@@ -50,7 +50,7 @@ while (Date.now() < deadline) {
 }
 
 if (ready) {
-  console.log("TraceFlow API is healthy. Starting Vite...");
+  console.log("Tracelyt API is healthy. Starting Vite...");
   const frontend = spawn("npm run dev -w client", {
     cwd: fileURLToPath(root),
     shell: true,
@@ -58,7 +58,7 @@ if (ready) {
     env: { ...process.env, PORT: String(port) },
   });
   frontend.on("error", (error) => {
-    console.error("Unable to start the TraceFlow frontend:", error.message);
+    console.error("Unable to start the Tracelyt frontend:", error.message);
     process.exitCode = 1;
   });
   frontend.on("exit", (code) => {
@@ -66,7 +66,7 @@ if (ready) {
   });
 } else {
   console.error(
-    "TraceFlow API did not become healthy within 60 seconds. Check the backend logs and MongoDB connection.",
+    "Tracelyt API did not become healthy within 60 seconds. Check the backend logs and MongoDB connection.",
   );
   process.exitCode = 1;
 }

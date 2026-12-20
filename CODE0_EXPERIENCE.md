@@ -1,8 +1,8 @@
-# Code0 development experience — TraceFlow
+# Code0 development experience — Tracelyt
 
-TraceFlow is a MERN application for exploring JavaScript and TypeScript repositories, visualizing internal dependencies, assessing the potential impact of source-file changes, and detecting circular imports. The Code0-assisted phase focused on four core analysis algorithms and their test coverage. A subsequent independent engineering review using Codex addressed integration defects, resource limits and end-to-end verification.
+Tracelyt, originally developed under the name TraceFlow, is a MERN application for exploring JavaScript and TypeScript repositories, visualizing internal dependencies, assessing the potential impact of source-file changes, and detecting circular imports. The Code0-assisted phase focused on four core analysis algorithms and their test coverage. A subsequent independent engineering review using Codex addressed integration defects, resource limits and end-to-end verification.
 
-This account draws on the supplied Code0 conversation excerpt, the four approved plans saved under `C:\Users\iampa\.code0\plans`, the original implementation in Git commit `af3b7a8`, and the independent review recorded in commit `dd40d38` and [TESTING.md](TESTING.md). The conversation excerpt begins after its earliest entries, and the Code0 task interface displayed inconsistent checkout and change information. The plans establish the intended work, while the original commit establishes that the corresponding implementations and tests exist. The available record does not establish every individual editor action or separate test execution. Results are attributed to the phase for which they were recorded.
+This account draws on the supplied Code0 conversation excerpt, the four approved plans saved under `C:\Users\iampa\.code0\plans`, the original implementation in Git commit `af3b7a8`, and the independent review recorded in commit `dd40d38` and [TESTING.md](docs/TESTING.md). The conversation excerpt begins after its earliest entries, and the Code0 task interface displayed inconsistent checkout and change information. The plans establish the intended work, while the original commit establishes that the corresponding implementations and tests exist. The available record does not establish every individual editor action or separate test execution. Results are attributed to the phase for which they were recorded.
 
 ## 1. Codebase exploration and architectural understanding
 
@@ -45,11 +45,11 @@ The saved plan, `traceflow-static-dependency-parser.md`, proposed reusing the ex
 
 ### Suggested approach, implementation and tests
 
-The original implementation in [dependency-parser.ts](../server/src/analysis/dependency-parser.ts) parses source using Babel's unambiguous source mode and selects TypeScript and JSX syntax according to the file extension. It inspects the program body for `ImportDeclaration`, `ExportAllDeclaration` and source-bearing `ExportNamedDeclaration` nodes, returning each string specifier and reference kind in source order. Duplicate declarations are retained during extraction, with graph-edge deduplication performed by the engine.
+The original implementation in [dependency-parser.ts](server/src/analysis/dependency-parser.ts) parses source using Babel's unambiguous source mode and selects TypeScript and JSX syntax according to the file extension. It inspects the program body for `ImportDeclaration`, `ExportAllDeclaration` and source-bearing `ExportNamedDeclaration` nodes, returning each string specifier and reference kind in source order. Duplicate declarations are retained during extraction, with graph-edge deduplication performed by the engine.
 
 The original scope includes type-only references and side-effect imports. Local exports, dynamic imports and CommonJS `require` calls were excluded. Malformed source raises a Babel syntax error.
 
-The baseline [analysis tests](../server/src/tests/analysis.test.ts) confirm ordered output with duplicates, bare and unresolved specifiers, named, namespace and star re-exports, exclusion of dynamic imports and CommonJS calls, TSX syntax, type-only references, angle-bracket assertions in plain TypeScript, and malformed-source behavior. The approved plan specified `npm run test -w server -- --run src/tests/analysis.test.ts`, `npm run test -w server`, and `npm run typecheck -w server`. Separate terminal output for this individual task is unavailable.
+The baseline [analysis tests](server/src/tests/analysis.test.ts) confirm ordered output with duplicates, bare and unresolved specifiers, named, namespace and star re-exports, exclusion of dynamic imports and CommonJS calls, TSX syntax, type-only references, angle-bracket assertions in plain TypeScript, and malformed-source behavior. The approved plan specified `npm run test -w server -- --run src/tests/analysis.test.ts`, `npm run test -w server`, and `npm run typecheck -w server`. Separate terminal output for this individual task is unavailable.
 
 ### Independent verification and outcome
 
@@ -71,7 +71,7 @@ The saved `traceflow-relative-import-resolver.md` plan proposed POSIX path norma
 
 ### Suggested approach, implementation and tests
 
-The original [import-resolver.ts](../server/src/analysis/import-resolver.ts) accepts relative specifiers, normalizes them against the importing file's parent directory, and rejects absolute paths and paths that escape the repository root. It checks exact paths, probes supported extensions for extensionless imports, and then checks directory index files. Directory-form imports go directly to index probing.
+The original [import-resolver.ts](server/src/analysis/import-resolver.ts) accepts relative specifiers, normalizes them against the importing file's parent directory, and rejects absolute paths and paths that escape the repository root. It checks exact paths, probes supported extensions for extensionless imports, and then checks directory index files. Directory-form imports go directly to index probing.
 
 The supported extension order is `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. The resolver checks the captured inventory, preserving case-sensitive matching and avoiding filesystem lookups during analysis.
 
@@ -97,13 +97,13 @@ The saved `traceflow-reverse-bfs-impact.md` plan proposed indexing edges by targ
 
 ### Suggested approach, implementation and tests
 
-The original [impact-analyzer.ts](../server/src/analysis/impact-analyzer.ts) builds a reverse adjacency map and traverses it using an array queue with a moving head index. The starting file is marked visited at depth zero. Each dependent is marked when enqueued, so converging paths, cycles and duplicate edges cannot create duplicate results.
+The original [impact-analyzer.ts](server/src/analysis/impact-analyzer.ts) builds a reverse adjacency map and traverses it using an array queue with a moving head index. The starting file is marked visited at depth zero. Each dependent is marked when enqueued, so converging paths, cycles and duplicate edges cannot create duplicate results.
 
 Files reached at depth one are direct dependents, while files at greater depths are transitive dependents. BFS records shortest hop distances, and the returned result contains the two lists, a depth map and maximum depth. The selected file is excluded, and files without dependents have a maximum depth of zero.
 
 Constructing reverse adjacency takes O(E) time, and traversal visits each reachable vertex and examines its incoming edges. The worst-case time and additional space per request are both O(V + E), where V is the number of files and E is the number of dependency edges. The moving queue index avoids repeatedly shifting pending elements.
 
-The original [engine](../server/src/analysis/engine.ts) in `af3b7a8` removed the eager impact calculation for every source file. Its read service invokes the analyzer for the selected file on demand. Baseline tests cover a three-level chain, converging routes, alternate shorter routes, duplicate edges, cyclic graphs, self-loops and isolated files. The supplied Code0 transcript explicitly reports impact traversal as complete. Its aggregate verification reported 40 passing server tests, passing server TypeScript checks and three skipped MongoDB-dependent tests.
+The original [engine](server/src/analysis/engine.ts) in `af3b7a8` removed the eager impact calculation for every source file. Its read service invokes the analyzer for the selected file on demand. Baseline tests cover a three-level chain, converging routes, alternate shorter routes, duplicate edges, cyclic graphs, self-loops and isolated files. The supplied Code0 transcript explicitly reports impact traversal as complete. Its aggregate verification reported 40 passing server tests, passing server TypeScript checks and three skipped MongoDB-dependent tests.
 
 ### Independent verification and outcome
 
@@ -121,11 +121,11 @@ The saved `traceflow-dfs-cycle-detection.md` plan proposed identifying strongly 
 
 ### Suggested approach, implementation and tests
 
-The original [cycle-detector.ts](../server/src/analysis/cycle-detector.ts) constructs deduplicated outgoing and incoming adjacency maps over the known inventory. A forward DFS records finishing order, followed by a reverse DFS that groups mutually reachable files into strongly connected components. Singleton components without self-loops are excluded from cycle enumeration.
+The original [cycle-detector.ts](server/src/analysis/cycle-detector.ts) constructs deduplicated outgoing and incoming adjacency maps over the known inventory. A forward DFS records finishing order, followed by a reverse DFS that groups mutually reachable files into strongly connected components. Singleton components without self-loops are excluded from cycle enumeration.
 
 Within cyclic components, the algorithm uses path-local DFS backtracking. It applies a stable lexicographic ordering and allows each cycle to be emitted from its lowest-ranked vertex. This prevents rotational duplicates while preserving overlapping cycles and distinct opposite directed traversals. Each result contains a closed path with its starting vertex repeated at the end. The reported length excludes that closing repetition.
 
-The baseline tests verify a two-file cycle, self-loops, duplicate edges, disconnected files, a branching acyclic graph, overlapping cycles and opposite directions. The engine integration test processes real source files with reciprocal imports through the parser and resolver, then checks the extracted imports, directed edges and closed cycle. The [API tests](../server/src/tests/api.test.ts) verify that a complete snapshot returns its saved cycles and an incomplete snapshot returns HTTP 409. The database workflow was structured to test complete and incomplete snapshots by explicitly injecting a reserved-stage error for the latter.
+The baseline tests verify a two-file cycle, self-loops, duplicate edges, disconnected files, a branching acyclic graph, overlapping cycles and opposite directions. The engine integration test processes real source files with reciprocal imports through the parser and resolver, then checks the extracted imports, directed edges and closed cycle. The [API tests](server/src/tests/api.test.ts) verify that a complete snapshot returns its saved cycles and an incomplete snapshot returns HTTP 409. The database workflow was structured to test complete and incomplete snapshots by explicitly injecting a reserved-stage error for the latter.
 
 The supplied Code0 transcript reports both impact traversal and circular dependency detection as complete. It records 40 passing server tests and passing server type-checking. Three MongoDB-dependent tests were skipped, leaving database-backed persistence of the real analysis outstanding at that stage.
 
@@ -176,7 +176,7 @@ Later Codex-assisted development also introduced ZIP imports, asynchronous analy
 
 ## Verified final engineering results for the assessment
 
-The following results are the recorded independent review completed at the `dd40d38` milestone. They are supported by [TESTING.md](TESTING.md), the associated test implementations and the assessment's supplied verification results. They describe that milestone, before subsequent product enhancements changed the test totals.
+The following results are the recorded independent review completed at the `dd40d38` milestone. They are supported by [TESTING.md](docs/TESTING.md), the associated test implementations and the assessment's supplied verification results. They describe that milestone, before subsequent product enhancements changed the test totals.
 
 | Verification                                       | Recorded result          |
 | -------------------------------------------------- | ------------------------ |

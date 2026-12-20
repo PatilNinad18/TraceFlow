@@ -5,7 +5,7 @@ mongoose
   .connect(env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 })
   .then(() =>
     app.listen(env.PORT, () =>
-      console.log("TraceFlow API listening on " + env.PORT),
+      console.log("Tracelyt API listening on " + env.PORT),
     ),
   )
   .catch(() => {

@@ -154,7 +154,7 @@ export function Landing({
     <div className="landing">
       <header className="landing-nav">
         <div className="landing-container nav-inner">
-          <a href="#home" aria-label="TraceFlow home">
+          <a href="#home" aria-label="Tracelyt home">
             <Brand />
           </a>
           <nav aria-label="Product navigation">
@@ -166,7 +166,7 @@ export function Landing({
             <a
               href="https://github.com/PatilNinad18/TraceFlow"
               className="icon-link"
-              aria-label="TraceFlow on GitHub"
+              aria-label="Tracelyt on GitHub"
               title="GitHub"
               target="_blank"
               rel="noreferrer"
@@ -198,7 +198,7 @@ export function Landing({
               </span>
             </h1>
             <p>
-              TraceFlow analyzes your repositories, maps dependencies, uncovers
+              Tracelyt analyzes your repositories, maps dependencies, uncovers
               circular relationships, and helps you understand the impact of
               changes across your codebase.
             </p>
@@ -281,7 +281,7 @@ export function Landing({
               [
                 "02",
                 "Analyze codebase",
-                "TraceFlow scans source files, extracts imports and builds dependency relationships.",
+                "Tracelyt scans source files, extracts imports and builds dependency relationships.",
               ],
               [
                 "03",
@@ -336,7 +336,7 @@ export function Landing({
               GitHub <Github size={14} />
             </a>
           </div>
-          <small>© {new Date().getFullYear()} TraceFlow</small>
+          <small>© {new Date().getFullYear()} Tracelyt</small>
         </div>
       </footer>
     </div>

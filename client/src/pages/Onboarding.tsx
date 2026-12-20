@@ -198,7 +198,7 @@ export function Onboarding({
         <p className="onboarding-intro">
           {phase === "submission"
             ? "Choose a source to start a new analysis. Your repository and analysis history will be available in your workspace."
-            : "Follow the analysis as TraceFlow builds your dependency graph."}
+            : "Follow the analysis as Tracelyt builds your dependency graph."}
         </p>
         {phase === "submission" ? (
           <form
@@ -256,7 +256,7 @@ export function Onboarding({
                   required
                 />
                 <small>
-                  TraceFlow uses the repository's default branch and supports
+                  Tracelyt uses the repository's default branch and supports
                   public repositories.
                 </small>
               </label>

@@ -12,9 +12,11 @@ import { demoFiles, demoEdges, demoCycles } from "./demo.js";
 import { HttpError, NotImplementedError } from "../utils/errors.js";
 import type { AnalysisStage } from "../analysis/types.js";
 const activeRuns = new Set<string>();
+const demoBrand = { name: "tracelyt-sample", owner: "Tracelyt" };
 export async function getRepository(id: string) {
   const repo = await Repository.findById(id);
   if (!repo) throw new HttpError(404, "Repository not found");
+  if (repo.demo) repo.set(demoBrand);
   return repo;
 }
 export async function importRepository(url: string) {
@@ -27,8 +29,7 @@ export async function createDemo() {
     { url: "demo:traceflow" },
     {
       url: "demo:traceflow",
-      name: "traceflow-sample",
-      owner: "TraceFlow",
+      ...demoBrand,
       description: "Predetermined demonstration fixture",
       branch: "main",
       demo: true,
@@ -210,6 +211,7 @@ export async function listRepositories() {
   return Promise.all(
     repos.map(async (repo) => ({
       ...repo,
+      ...(repo.demo ? demoBrand : {}),
       latest: await Analysis.findOne({ repositoryId: repo._id })
         .sort({ createdAt: -1 })
         .select("-edges -cycles")

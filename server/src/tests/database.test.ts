@@ -236,6 +236,26 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     const demo = await request(app).post("/api/repositories/demo");
     expect(demo.status).toBe(201);
     const id = demo.body.data._id;
+    expect(demo.body.data).toMatchObject({
+      owner: "Tracelyt",
+      name: "tracelyt-sample",
+    });
+    await Repository.updateOne(
+      { _id: id },
+      { owner: "TraceFlow", name: "traceflow-sample" },
+    );
+    const listed = await request(app).get("/api/repositories");
+    expect(
+      listed.body.data.find((repo: { _id: string }) => repo._id === id),
+    ).toMatchObject({ owner: "Tracelyt", name: "tracelyt-sample" });
+    const detail = await request(app).get(`/api/repositories/${id}`);
+    expect(detail.body.data).toMatchObject({
+      owner: "Tracelyt",
+      name: "tracelyt-sample",
+    });
+    const reloaded = await request(app).post("/api/repositories/demo");
+    expect(reloaded.body.data._id).toBe(id);
+    expect(await Analysis.countDocuments({ repositoryId: id })).toBe(1);
     const history = await request(app).get(
       "/api/repositories/" + id + "/analyses",
     );
