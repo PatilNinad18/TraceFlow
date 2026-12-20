@@ -7,6 +7,7 @@ const blank = {
   title: "",
   description: "",
   priority: "Medium",
+  category: "General",
   status: "Open",
   files: [] as string[],
 };
@@ -22,11 +23,13 @@ export function Issues({
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState(""),
     [priority, setPriority] = useState(""),
+    [category, setCategory] = useState(""),
+    [sort, setSort] = useState("recent"),
     [editing, setEditing] = useState<string | null>(null),
     [form, setForm] = useState(blank),
     [show, setShow] = useState(false);
   const query = useQuery({
-    queryKey: ["issues", repo, search, filter, priority],
+    queryKey: ["issues", repo, search, filter, priority, category],
     queryFn: () =>
       api<Issue[]>(
         "/issues?repositoryId=" +
@@ -34,10 +37,19 @@ export function Issues({
           "&search=" +
           encodeURIComponent(search) +
           (filter ? "&status=" + encodeURIComponent(filter) : "") +
-          (priority ? "&priority=" + priority : ""),
+          (priority ? "&priority=" + priority : "") +
+          (category ? "&category=" + category : ""),
       ),
     enabled: !!repo,
   });
+  const ranked = ["Critical", "High", "Medium", "Low"];
+  const sortedIssues = [...(query.data || [])].sort((a, b) =>
+    sort === "priority"
+      ? ranked.indexOf(a.priority) - ranked.indexOf(b.priority)
+      : sort === "title"
+        ? a.title.localeCompare(b.title)
+        : new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+  );
   async function save() {
     try {
       await api(
@@ -84,6 +96,7 @@ export function Issues({
           ))}
         </select>
         <button
+          type="button"
           className="primary"
           onClick={() => {
             setForm(blank);
@@ -93,6 +106,31 @@ export function Issues({
         >
           + New issue
         </button>
+        <select
+          aria-label="Filter category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">All categories</option>
+          {[
+            "General",
+            "Dependency",
+            "Architecture",
+            "Maintenance",
+            "Other",
+          ].map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort issues"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+        >
+          <option value="recent">Most recent</option>
+          <option value="priority">Severity</option>
+          <option value="title">Title</option>
+        </select>
       </div>
       {show && (
         <form
@@ -142,6 +180,23 @@ export function Issues({
             </select>
           </label>
           <label>
+            Category
+            <select
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+            >
+              {[
+                "General",
+                "Dependency",
+                "Architecture",
+                "Maintenance",
+                "Other",
+              ].map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+          <label>
             Associated source files
             <select
               multiple
@@ -167,14 +222,21 @@ export function Issues({
         </form>
       )}
       <Status loading={query.isLoading} error={query.error}>
-        {query.data?.length ? (
-          query.data.map((i) => (
+        {sortedIssues.length ? (
+          sortedIssues.map((i) => (
             <article className="panel issue" key={i._id}>
               <div>
                 <strong>{i.title}</strong>
                 <p>{i.description}</p>
-                <small>
-                  {i.files.join(" · ")} · {i.status} · {i.priority}
+                <div className="issue-meta">
+                  <span className="badge" data-status={i.status}>
+                    {i.status}
+                  </span>
+                  <span className="badge">{i.priority}</span>
+                  <span className="badge">{i.category || "General"}</span>
+                </div>
+                <small className="mono">
+                  {i.files.join(" · ") || "Repository-level issue"}
                 </small>
               </div>
               <button
@@ -184,6 +246,7 @@ export function Issues({
                     title: i.title,
                     description: i.description,
                     priority: i.priority,
+                    category: i.category || "General",
                     status: i.status,
                     files: i.files,
                   });

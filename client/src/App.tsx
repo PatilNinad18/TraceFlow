@@ -1,20 +1,121 @@
-import { useState, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  lazy,
+  Suspense,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { GitBranch, History } from "lucide-react";
+import {
+  GitBranch,
+  History,
+  FolderGit2,
+  FileCode2,
+  Network,
+  Repeat,
+  ClipboardList,
+  Plus,
+  ArrowRight,
+} from "lucide-react";
 import { Sidebar } from "./layouts/Sidebar";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { api } from "./api/http";
-import type { Repository } from "./types";
+import type { Repository, Analysis, Edge, SourceFile } from "./types";
 import { Status } from "./components/Status";
 import { Graph } from "./features/graph/Graph";
+import { ArchitectureGraph } from "./features/graph/ArchitectureGraph";
+import { ForceDirectedGraph } from "./features/graph/ForceDirectedGraph";
 import { Tree } from "./features/explorer/Tree";
 import { Issues } from "./features/issues/Issues";
+import { Landing } from "./pages/Landing";
+import { Onboarding } from "./pages/Onboarding";
 const SourceViewer = lazy(() => import("./features/explorer/SourceViewer"));
+type View = "landing" | "analyze" | "workspace";
+const emptyFiles: SourceFile[] = [];
+const emptyEdges: Edge[] = [];
+const viewFromHash = (): View =>
+  window.location.hash === "#workspace"
+    ? "workspace"
+    : window.location.hash === "#analyze"
+      ? "analyze"
+      : "landing";
+
 export default function App() {
-  const [tab, setTab] = useState("Overview"),
+  const [view, setView] = useState<View>(viewFromHash);
+  const [opened, setOpened] = useState<{
+    repository: string;
+    snapshot: string;
+  } | null>(null);
+  const [reanalyzeRepo, setReanalyzeRepo] = useState<Repository | null>(null);
+  useEffect(() => {
+    const change = () => setView(viewFromHash());
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  const navigate = useCallback((next: View) => {
+    window.location.hash = next === "landing" ? "home" : next;
+    setView(next);
+    window.scrollTo(0, 0);
+  }, []);
+  const onComplete = useCallback(
+    (repo: Repository, analysis: Analysis) => {
+      setOpened({ repository: repo._id, snapshot: analysis._id });
+      setReanalyzeRepo(null);
+      navigate("workspace");
+    },
+    [navigate],
+  );
+  const connect = () => {
+    setReanalyzeRepo(null);
+    navigate("analyze");
+  };
+  if (view === "analyze")
+    return (
+      <Onboarding
+        initialRepository={reanalyzeRepo}
+        onHome={() => navigate("landing")}
+        onWorkspace={() => navigate("workspace")}
+        onComplete={onComplete}
+      />
+    );
+  if (view === "workspace")
+    return (
+      <Workspace
+        initialRepository={opened?.repository}
+        initialSnapshot={opened?.snapshot}
+        onHome={() => navigate("landing")}
+        onAnalyze={connect}
+        onReanalyze={(repo) => {
+          setReanalyzeRepo(repo);
+          navigate("analyze");
+        }}
+      />
+    );
+  return (
+    <Landing onAnalyze={connect} onWorkspace={() => navigate("workspace")} />
+  );
+}
+
+export function Workspace({
+  initialRepository = "",
+  initialSnapshot = "",
+  onHome = () => undefined,
+  onAnalyze = () => undefined,
+  onReanalyze,
+}: {
+  initialRepository?: string;
+  initialSnapshot?: string;
+  onHome?: () => void;
+  onAnalyze?: () => void;
+  onReanalyze?: (repo: Repository) => void;
+}) {
+  const [tab, setTab] = useState(
+      initialSnapshot ? "Codebase Explorer" : "Overview",
+    ),
     [collapsed, setCollapsed] = useState(false),
-    [repository, setRepository] = useState(""),
-    [snapshot, setSnapshot] = useState(""),
+    [repository, setRepository] = useState(initialRepository),
+    [snapshot, setSnapshot] = useState(initialSnapshot),
     [file, setFile] = useState(""),
     [search, setSearch] = useState(""),
     [folder, setFolder] = useState(""),
@@ -23,6 +124,13 @@ export default function App() {
     [url, setUrl] = useState(""),
     [toast, setToast] = useState(""),
     [busy, setBusy] = useState(false);
+  const [graphStyle, setGraphStyle] = useState<
+    "flow" | "architecture" | "force"
+  >("flow");
+  const [expandedModules, setExpandedModules] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const qc = useQueryClient();
   const {
     repos,
@@ -40,21 +148,27 @@ export default function App() {
     detail,
     impact,
   } = useWorkspace(tab, repository, snapshot, file);
-  const allFiles = files.data || [],
-    allEdges = edges.data || [];
-  const neighborPaths = new Set([selected]);
-  if (neighbors) {
-    for (const edge of allEdges) {
-      if (edge.source === selected) neighborPaths.add(edge.target);
-      if (edge.target === selected) neighborPaths.add(edge.source);
-    }
-  }
-  const filtered = allFiles.filter(
-    (f) =>
-      f.path.toLowerCase().includes(search.toLowerCase()) &&
-      (!folder || f.path.startsWith(folder)) &&
-      (!neighbors || neighborPaths.has(f.path)),
-  );
+  const allFiles = files.data || emptyFiles,
+    allEdges = edges.data || emptyEdges;
+  const neighborSelection = neighbors ? selected : "";
+  const filtered = useMemo(() => {
+    const neighborPaths = new Set([neighborSelection]);
+    if (neighbors)
+      for (const edge of allEdges) {
+        if (edge.source === neighborSelection) neighborPaths.add(edge.target);
+        if (edge.target === neighborSelection) neighborPaths.add(edge.source);
+      }
+    return allFiles.filter(
+      (f) =>
+        f.path.toLowerCase().includes(search.toLowerCase()) &&
+        (!folder || f.path.startsWith(folder)) &&
+        (!neighbors || neighborPaths.has(f.path)),
+    );
+  }, [allFiles, allEdges, neighborSelection, neighbors, search, folder]);
+  const selectFile = (path: string) => {
+    setFile(path);
+    setSelectedModule(null);
+  };
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 5000);
@@ -67,6 +181,8 @@ export default function App() {
     setFolder("");
     setNeighbors(false);
     setCycle(0);
+    setExpandedModules(new Set());
+    setSelectedModule(null);
   };
   async function action(work: () => Promise<unknown>, message: string) {
     setBusy(true);
@@ -84,7 +200,7 @@ export default function App() {
     <div className="pathlist">
       {items?.length ? (
         items.map((p) => (
-          <button key={p} onClick={() => setFile(p)}>
+          <button key={p} onClick={() => selectFile(p)}>
             {p}
           </button>
         ))
@@ -97,41 +213,97 @@ export default function App() {
     <select
       aria-label="Selected file"
       value={selected}
-      onChange={(e) => setFile(e.target.value)}
+      onChange={(e) => selectFile(e.target.value)}
     >
       {allFiles.map((f) => (
         <option key={f.path}>{f.path}</option>
       ))}
     </select>
   );
-  const graph = (
-    <Graph
-      files={filtered}
-      edges={allEdges}
-      selected={selected}
-      highlight={
-        tab === "Impact Analysis"
-          ? [
-              selected,
-              ...(impact.data?.direct || []),
-              ...(impact.data?.transitive || []),
-            ]
-          : tab === "Circular Dependencies"
-            ? cycles.data?.[cycle]?.path || []
-            : []
-      }
-      cyclePath={
-        tab === "Circular Dependencies" ? cycles.data?.[cycle]?.path : undefined
-      }
-      onSelect={setFile}
-    />
-  );
+  const highlighted =
+    tab === "Impact Analysis"
+      ? [
+          selected,
+          ...(impact.data?.direct || []),
+          ...(impact.data?.transitive || []),
+        ]
+      : tab === "Circular Dependencies"
+        ? cycles.data?.[cycle]?.path || []
+        : [];
+  const cyclePath =
+    tab === "Circular Dependencies" ? cycles.data?.[cycle]?.path : undefined;
+  const graph =
+    graphStyle === "force" ? (
+      <ForceDirectedGraph
+        key={analysisId}
+        allFiles={allFiles}
+        files={filtered}
+        edges={allEdges}
+        selected={selected}
+        mode={
+          tab === "Impact Analysis"
+            ? "impact"
+            : tab === "Circular Dependencies"
+              ? "cycle"
+              : "dependency"
+        }
+        impact={tab === "Impact Analysis" ? impact.data : undefined}
+        cyclePath={cyclePath}
+        onSelect={selectFile}
+      />
+    ) : graphStyle === "architecture" ? (
+      <ArchitectureGraph
+        key={analysisId}
+        files={filtered}
+        edges={allEdges}
+        selected={selected}
+        highlight={highlighted}
+        cyclePath={cyclePath}
+        expanded={expandedModules}
+        selectedModule={selectedModule}
+        onModuleSelect={setSelectedModule}
+        onToggle={(path) =>
+          setExpandedModules((current) => {
+            const next = new Set(current);
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
+            return next;
+          })
+        }
+        onSelect={selectFile}
+        onOpenFile={() => {
+          setTab("Codebase Explorer");
+          setSearch("");
+          setFolder("");
+          setNeighbors(false);
+        }}
+        onReset={() => {
+          setExpandedModules(new Set());
+          setSelectedModule(null);
+        }}
+      />
+    ) : (
+      <Graph
+        key={analysisId}
+        files={filtered}
+        edges={allEdges}
+        selected={selected}
+        highlight={highlighted}
+        cyclePath={cyclePath}
+        onSelect={selectFile}
+      />
+    );
   return (
     <div className={"app " + (collapsed ? "collapsed" : "")}>
       <Sidebar
         tab={tab}
         collapsed={collapsed}
         onToggle={() => setCollapsed(!collapsed)}
+        repositories={repos.data || []}
+        repoId={repoId}
+        onChooseRepository={chooseRepo}
+        onHome={onHome}
+        onAnalyze={onAnalyze}
         onNavigate={(name) => {
           setTab(name);
           setSearch("");
@@ -139,25 +311,42 @@ export default function App() {
           setFolder("");
         }}
       />
-      <main>
-        <header>
+      <main
+        className={
+          [
+            "Dependency Graph",
+            "Impact Analysis",
+            "Circular Dependencies",
+          ].includes(tab)
+            ? "graph-page"
+            : tab === "Codebase Explorer"
+              ? "explorer-page"
+              : undefined
+        }
+      >
+        <header className="workspace-header">
           <div>
             <small>WORKSPACE / {tab.toUpperCase()}</small>
             <h1>{tab}</h1>
           </div>
-          <select
-            aria-label="Active repository"
-            value={repoId}
-            onChange={(e) => chooseRepo(e.target.value)}
-          >
-            <option value="">Select repository</option>
-            {repos.data?.map((r) => (
-              <option key={r._id} value={r._id}>
-                {r.owner}/{r.name}
-                {r.demo ? " (Demo)" : ""}
-              </option>
-            ))}
-          </select>
+          <div className="workspace-heading-actions">
+            <select
+              aria-label="Active repository"
+              value={repoId}
+              onChange={(e) => chooseRepo(e.target.value)}
+            >
+              <option value="">Select repository</option>
+              {repos.data?.map((r) => (
+                <option key={r._id} value={r._id}>
+                  {r.owner}/{r.name}
+                  {r.demo ? " (Demo)" : ""}
+                </option>
+              ))}
+            </select>
+            <button className="primary" onClick={onAnalyze}>
+              <Plus size={15} /> New repository
+            </button>
+          </div>
         </header>
         {repos.error && (
           <div className="notice error">{repos.error.message}</div>
@@ -171,83 +360,143 @@ export default function App() {
           <Status loading={dashboard.isLoading} error={dashboard.error}>
             <div className="metrics">
               {[
-                ["Repositories", dashboard.data?.repositories],
-                ["Analyzed files", dashboard.data?.files],
-                ["Dependencies", dashboard.data?.dependencies],
-                ["Circular cycles", dashboard.data?.cycles],
-                ["Open issues", dashboard.data?.openIssues],
-              ].map(([label, value]) => (
+                {
+                  label: "Repositories",
+                  value: dashboard.data?.repositories,
+                  icon: FolderGit2,
+                },
+                {
+                  label: "Analyzed files",
+                  value: dashboard.data?.files,
+                  icon: FileCode2,
+                },
+                {
+                  label: "Dependencies",
+                  value: dashboard.data?.dependencies,
+                  icon: Network,
+                },
+                {
+                  label: "Circular cycles",
+                  value: dashboard.data?.cycles,
+                  icon: Repeat,
+                },
+                {
+                  label: "Open issues",
+                  value: dashboard.data?.openIssues,
+                  icon: ClipboardList,
+                },
+              ].map(({ label, value, icon: Icon }) => (
                 <div className="panel metric" key={label}>
-                  <small>{label}</small>
+                  <small>
+                    <Icon size={15} /> {label}
+                  </small>
                   <strong>{value ?? "—"}</strong>
                 </div>
               ))}
             </div>
-            <div className="sectionhead">
-              <h2>Repositories</h2>
-              <button
-                className="primary"
-                onClick={() => setTab("Repositories")}
-              >
-                Manage repositories
-              </button>
-            </div>
-            {dashboard.data?.repos.map((r) => (
-              <article className="panel row" key={r._id}>
-                <GitBranch size={20} />
-                <div>
-                  <strong>
-                    {r.owner}/{r.name}
-                  </strong>
-                  <p>{r.description}</p>
+            <div className="dashboard-grid">
+              <section className="data-section">
+                <div className="sectionhead">
+                  <h2>Repositories</h2>
+                  <button
+                    className="primary"
+                    onClick={() => setTab("Repositories")}
+                  >
+                    Manage repositories
+                  </button>
                 </div>
-                <span className="badge">{r.latest?.status || "Imported"}</span>
-                <button
-                  onClick={() => {
-                    chooseRepo(r._id);
-                    setTab("Codebase Explorer");
-                  }}
-                >
-                  Explore
-                </button>
-              </article>
-            ))}
-            {!dashboard.data?.repos.length && (
-              <div className="empty">
-                <h2>Start exploring a codebase</h2>
-                <p>
-                  Import a public GitHub repository or load the sample project.
-                </p>
-                <button
-                  className="primary"
-                  onClick={() =>
-                    action(async () => {
-                      const r = await api<Repository>(
-                        "/repositories/demo",
-                        "POST",
-                      );
-                      chooseRepo(r._id);
-                    }, "Demo loaded")
-                  }
-                  disabled={busy}
-                >
-                  Load sample repository
-                </button>
-              </div>
-            )}
-            <h2>Recent analysis activity</h2>
-            {dashboard.data?.recent.map((a) => (
-              <div className="panel row" key={a._id}>
-                <History size={18} />
-                <span>{a.sha || "Pending commit"}</span>
-                <span className="badge">{a.status}</span>
-                <small>{new Date(a.createdAt).toLocaleString()}</small>
-              </div>
-            ))}
+                <div className="data-list">
+                  {dashboard.data?.repos.map((r) => (
+                    <article className="panel row" key={r._id}>
+                      <GitBranch size={20} />
+                      <div>
+                        <strong>
+                          {r.owner}/{r.name}
+                        </strong>
+                        <p>{r.description}</p>
+                      </div>
+                      <small>
+                        {r.latest
+                          ? new Date(r.latest.createdAt).toLocaleString()
+                          : "Awaiting analysis"}
+                      </small>
+                      <span className="badge" data-status={r.latest?.status}>
+                        {r.latest?.status || "Imported"}
+                      </span>
+                      <button
+                        onClick={() => {
+                          chooseRepo(r._id);
+                          setTab("Codebase Explorer");
+                        }}
+                      >
+                        Explore <ArrowRight size={12} />
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                {!dashboard.data?.repos.length && (
+                  <div className="empty">
+                    <h2>Start exploring a codebase</h2>
+                    <p>
+                      Import a public GitHub repository or load the sample
+                      project.
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        action(async () => {
+                          const r = await api<Repository>(
+                            "/repositories/demo",
+                            "POST",
+                          );
+                          chooseRepo(r._id);
+                        }, "Demo loaded")
+                      }
+                      disabled={busy}
+                    >
+                      Load sample repository
+                    </button>
+                  </div>
+                )}
+              </section>
+              <section className="data-section">
+                <div className="sectionhead">
+                  <h2>Recent analysis activity</h2>
+                </div>
+                <div className="data-list">
+                  {dashboard.data?.recent.map((a) => (
+                    <div className="panel row activity-entry" key={a._id}>
+                      <History size={18} />
+                      <span className="history-commit" title={a._id}>
+                        {a.sha?.slice(0, 12) || a._id.slice(0, 12)}
+                      </span>
+                      <span className="badge" data-status={a.status}>
+                        {a.status}
+                      </span>
+                      <small className="activity-time">
+                        {dashboard.data?.repos.find(
+                          (r) => r._id === a.repositoryId,
+                        )?.name || "Repository"}{" "}
+                        · {new Date(a.createdAt).toLocaleString()}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
           </Status>
         )}
         {tab === "Repositories" && (
           <>
+            <div className="repository-tools">
+              <p>
+                Connect new repositories, revisit existing snapshots, or rerun
+                analysis.
+              </p>
+              <button className="primary" onClick={onAnalyze}>
+                <Plus size={15} /> Connect repository / ZIP
+              </button>
+            </div>
             <form
               className="panel toolbar"
               onSubmit={(e) => {
@@ -299,14 +548,16 @@ export default function App() {
                       </h2>
                       <p>{r.description}</p>
                     </div>
-                    <span className="badge">
+                    <span className="badge" data-status={r.latest?.status}>
                       {r.demo ? "Demo" : r.latest?.status || "Imported"}
                     </span>
                   </div>
-                  <p>
-                    Branch: {r.branch} · Commit: {r.latest?.sha || "—"} · Files:{" "}
-                    {r.latest?.fileCount ?? "—"} · Dependencies:{" "}
-                    {r.latest?.edgeCount ?? "—"} ·{" "}
+                  <p className="repo-meta">
+                    {r.source === "archive"
+                      ? "Source: ZIP archive · Archive SHA-256: "
+                      : `Branch: ${r.branch} · Commit: `}
+                    {r.latest?.sha || "—"} · Files: {r.latest?.fileCount ?? "—"}{" "}
+                    · Dependencies: {r.latest?.edgeCount ?? "—"} ·{" "}
                     {r.latest
                       ? new Date(r.latest.createdAt).toLocaleString()
                       : "No analysis yet"}
@@ -315,23 +566,35 @@ export default function App() {
                     <p className="notice">{r.latest.message}</p>
                   )}
                   <div className="toolbar">
+                    {r.latest?.status === "complete" && (
+                      <button
+                        onClick={() => {
+                          chooseRepo(r._id);
+                          setTab("Codebase Explorer");
+                        }}
+                      >
+                        Explore <ArrowRight size={13} />
+                      </button>
+                    )}
                     <button
                       className="primary"
                       disabled={busy}
                       onClick={() =>
-                        action(
-                          () =>
-                            api(
-                              "/repositories/" + r._id + "/analyze",
-                              "POST",
-                            ).then(() => {
-                              if (repoId === r._id) {
-                                setSnapshot("");
-                                setCycle(0);
-                              }
-                            }),
-                          "Analysis attempt saved",
-                        )
+                        onReanalyze
+                          ? onReanalyze(r)
+                          : action(
+                              () =>
+                                api(
+                                  "/repositories/" + r._id + "/analyze",
+                                  "POST",
+                                ).then(() => {
+                                  if (repoId === r._id) {
+                                    setSnapshot("");
+                                    setCycle(0);
+                                  }
+                                }),
+                              "Analysis attempt saved",
+                            )
                       }
                     >
                       Analyze
@@ -404,7 +667,7 @@ export default function App() {
                         <Tree
                           files={filtered}
                           selected={selected}
-                          onSelect={setFile}
+                          onSelect={selectFile}
                         />
                       </section>
                       <section className="panel source">
@@ -451,7 +714,7 @@ export default function App() {
                   )}
                   {complete && tab !== "Codebase Explorer" && (
                     <Status loading={edges.isLoading} error={edges.error}>
-                      <div className="toolbar">
+                      <div className="toolbar graph-toolbar">
                         <input
                           placeholder="Search graph"
                           aria-label="Search graph"
@@ -478,6 +741,25 @@ export default function App() {
                               <option key={f}>{f}</option>
                             ))}
                         </select>
+                        <label className="graph-style-select">
+                          Graph Style
+                          <select
+                            aria-label="Graph Style"
+                            value={graphStyle}
+                            onChange={(e) =>
+                              setGraphStyle(
+                                e.target.value as
+                                  "flow" | "architecture" | "force",
+                              )
+                            }
+                          >
+                            <option value="flow">Dependency Flow</option>
+                            <option value="architecture">
+                              Architecture View
+                            </option>
+                            <option value="force">Force-Directed Graph</option>
+                          </select>
+                        </label>
                         {selector}
                         <label className="check">
                           <input
@@ -503,6 +785,11 @@ export default function App() {
                               loading={impact.isLoading}
                               error={impact.error}
                             >
+                              {graphStyle === "architecture" && (
+                                <small className="mono">
+                                  File-level impact
+                                </small>
+                              )}
                               <p>{selected}</p>
                               <div className="metric">
                                 <strong>
@@ -535,9 +822,17 @@ export default function App() {
                               error={cycles.error}
                             >
                               <p>
-                                Cycles can complicate initialization and
-                                increase coupling.
+                                A circular dependency occurs when a chain of
+                                imports leads back to the starting file. Cycles
+                                can complicate initialization and increase
+                                coupling.
                               </p>
+                              {!!cycles.data?.length && (
+                                <p>
+                                  Select a cycle to highlight its import path in
+                                  the graph.
+                                </p>
+                              )}
                               {cycles.data?.map((c, i) => (
                                 <button
                                   className={
@@ -586,17 +881,22 @@ export default function App() {
         {repo && tab === "Analysis History" && (
           <Status loading={history.isLoading} error={history.error}>
             {history.data?.map((a) => (
-              <article className="panel row" key={a._id}>
+              <article className="panel row history-row" key={a._id}>
                 <History />
                 <div>
-                  <strong>{a.sha || "Unknown commit"}</strong>
+                  <strong className="history-commit">
+                    {a.sha || "Unknown commit"}
+                  </strong>
                   <p>
+                    {repo.name} · Analysis {a._id} ·{" "}
                     {new Date(a.createdAt).toLocaleString()} · {a.fileCount}{" "}
                     files · {a.edgeCount} edges
                   </p>
                   {a.message && <p>{a.message}</p>}
                 </div>
-                <span className="badge">{a.status}</span>
+                <span className="badge" data-status={a.status}>
+                  {a.status}
+                </span>
                 <button
                   onClick={() => {
                     setSnapshot(a._id);

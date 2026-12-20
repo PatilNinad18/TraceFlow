@@ -18,8 +18,14 @@ export function useWorkspace(
   const repos = useQuery({
     queryKey: ["repos"],
     queryFn: () => api<Repository[]>("/repositories"),
+    refetchInterval: (query) =>
+      query.state.data?.some((repo) => repo.latest?.status === "running")
+        ? 2000
+        : false,
   });
-  const repo = repos.data?.find((r) => r._id === repository) || repos.data?.[0];
+  const repo = repository
+    ? repos.data?.find((r) => r._id === repository)
+    : repos.data?.[0];
   const repoId = repo?._id || "";
   const analysisId = snapshot || repo?.latest?._id || "";
   const dashboard = useQuery({
@@ -31,17 +37,22 @@ export function useWorkspace(
     queryKey: ["history", repoId],
     queryFn: () => api<Analysis[]>("/repositories/" + repoId + "/analyses"),
     enabled: !!repoId,
+    refetchInterval: (query) =>
+      query.state.data?.[0]?.status === "running" ? 2000 : false,
   });
   const analysis = useQuery({
     queryKey: ["analysis", analysisId],
     queryFn: () => api<Analysis>("/analyses/" + analysisId),
     enabled: !!analysisId,
+    refetchInterval: (query) =>
+      query.state.data?.status === "running" ? 1000 : false,
   });
   const files = useQuery({
     queryKey: ["files", analysisId],
     queryFn: () =>
       api<SourceFile[]>("/analyses/" + analysisId + "/files?limit=1000"),
-    enabled: !!analysisId,
+    enabled:
+      !!analysisId && !!analysis.data && analysis.data.status !== "running",
   });
   const selected = files.data?.some((f) => f.path === file)
     ? file

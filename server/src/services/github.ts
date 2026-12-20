@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { HttpError } from "../utils/errors.js";
 import type { SourceFile } from "../analysis/types.js";
+import { isResolutionConfig } from "../analysis/resolution-config.js";
 async function request<T>(
   path: string,
   deadline = Date.now() + 15_000,
@@ -58,11 +59,14 @@ export async function metadata(url: string) {
     branch: data.default_branch,
   };
 }
-export async function sources(repo: {
-  owner: string;
-  name: string;
-  branch: string;
-}) {
+export async function sources(
+  repo: {
+    owner: string;
+    name: string;
+    branch: string;
+  },
+  onScan?: (completed: number, total: number) => Promise<void>,
+) {
   const deadline = Date.now() + 120_000;
   const base = `/repos/${repo.owner}/${repo.name}`;
   const commit = await request<{
@@ -85,19 +89,23 @@ export async function sources(repo: {
     (f) =>
       f.type === "blob" &&
       f.mode !== "120000" &&
-      /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(f.path) &&
-      !/(^|\/)(node_modules|dist|build|coverage|generated|vendor)(\/|$)|\.min\./i.test(
+      (/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(f.path) ||
+        isResolutionConfig(f.path)) &&
+      !/(^|\/)(node_modules|dist|build|coverage|generated|vendor|\.next|\.git)(\/|$)|\.min\./i.test(
         f.path,
       ),
   );
+  const sourceCount = entries.filter((f) => !isResolutionConfig(f.path)).length;
   if (
-    entries.length > env.MAX_FILES ||
+    sourceCount > env.MAX_FILES ||
     entries.some((f) => f.size > env.MAX_FILE_BYTES) ||
     entries.reduce((n, f) => n + f.size, 0) > env.MAX_TOTAL_BYTES
   )
     throw new HttpError(422, "Repository exceeds configured source limits");
+  await onScan?.(0, sourceCount);
   const files: SourceFile[] = [];
   let downloadedBytes = 0;
+  let scanned = 0;
   for (const entry of entries) {
     const blob = await request<{ content: string; encoding: string }>(
       base + "/git/blobs/" + entry.sha,
@@ -112,6 +120,11 @@ export async function sources(repo: {
       downloadedBytes > env.MAX_TOTAL_BYTES
     )
       throw new HttpError(422, "Repository exceeds configured source limits");
+    if (!isResolutionConfig(entry.path)) {
+      scanned++;
+      if (scanned % 10 === 0 || scanned === sourceCount)
+        await onScan?.(scanned, sourceCount);
+    }
     if (buffer.includes(0)) continue;
     let content: string;
     try {

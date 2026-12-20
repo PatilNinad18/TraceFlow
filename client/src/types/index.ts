@@ -6,6 +6,7 @@ export interface Repository {
   description: string;
   branch: string;
   demo: boolean;
+  source?: "github" | "archive";
   latest?: Analysis;
 }
 export interface Analysis {
@@ -14,6 +15,16 @@ export interface Analysis {
   sha: string;
   status: string;
   message?: string;
+  stage?:
+    | "fetching"
+    | "scanning"
+    | "extracting"
+    | "building"
+    | "cycles"
+    | "preparing"
+    | "complete";
+  scannedFiles?: number;
+  totalFiles?: number;
   fileCount: number;
   edgeCount: number;
   cycleCount: number;
@@ -48,6 +59,7 @@ export interface Issue {
   title: string;
   description: string;
   priority: string;
+  category?: string;
   status: string;
   files: string[];
   createdAt: string;

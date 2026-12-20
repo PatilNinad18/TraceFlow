@@ -3,7 +3,6 @@ import {
   ReactFlow,
   Background,
   Controls,
-  MiniMap,
   MarkerType,
   type Node,
   type Edge as FlowEdge,
@@ -25,6 +24,7 @@ export function Graph({
   cyclePath?: string[];
   onSelect: (path: string) => void;
 }) {
+  const columns = Math.max(1, Math.ceil(Math.sqrt(files.length * 0.8)));
   const visiblePaths = useMemo(
     () => new Set(files.map((file) => file.path)),
     [files],
@@ -44,45 +44,50 @@ export function Graph({
     () =>
       files.map((f, i) => ({
         id: f.path,
-        position: { x: (i % 4) * 255, y: Math.floor(i / 4) * 115 },
+        position: {
+          x: (i % columns) * 255,
+          y: Math.floor(i / columns) * 115,
+        },
         data: { label: f.path },
         style: {
           width: 215,
           background:
             selected === f.path
-              ? "#3730a3"
+              ? "#3e3023"
               : highlightedPaths.has(f.path)
-                ? "#713f12"
-                : "#202633",
-          border: "1px solid " + (selected === f.path ? "#a5b4fc" : "#48536a"),
-          color: "#e2e8f0",
+                ? "#503a27"
+                : "#262522",
+          border: "1px solid " + (selected === f.path ? "#d6b68c" : "#514a40"),
+          color: "#eae6df",
           fontSize: 11,
         },
         selected: selected === f.path,
       })),
-    [files, selected, highlightedPaths],
+    [files, columns, selected, highlightedPaths],
   );
   const flowEdges = useMemo<FlowEdge[]>(
     () =>
       edges
         .filter((e) => visiblePaths.has(e.source) && visiblePaths.has(e.target))
-        .map((e) => ({
-          id: JSON.stringify([e.source, e.target]),
-          source: e.source,
-          target: e.target,
-          markerEnd: { type: MarkerType.ArrowClosed },
-          style: {
-            stroke: (
-              cycleEdges
-                ? cycleEdges.has(JSON.stringify([e.source, e.target]))
-                : highlightedPaths.has(e.source) &&
-                  highlightedPaths.has(e.target)
-            )
-              ? "#fbbf24"
-              : "#74829d",
-            strokeWidth: 1.6,
-          },
-        })),
+        .map((e) => {
+          const color = (
+            cycleEdges
+              ? cycleEdges.has(JSON.stringify([e.source, e.target]))
+              : highlightedPaths.has(e.source) && highlightedPaths.has(e.target)
+          )
+            ? "#c18b55"
+            : "#8799b1";
+          return {
+            id: JSON.stringify([e.source, e.target]),
+            source: e.source,
+            target: e.target,
+            markerEnd: { type: MarkerType.ArrowClosed, color },
+            style: {
+              stroke: color,
+              strokeWidth: 1.8,
+            },
+          };
+        }),
     [edges, visiblePaths, highlightedPaths, cycleEdges],
   );
   return (
@@ -92,16 +97,17 @@ export function Graph({
         edges={flowEdges}
         onNodeClick={(_, n) => onSelect(n.id)}
         fitView
+        fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+        minZoom={0.1}
         colorMode="dark"
         nodesDraggable={false}
       >
-        <Background color="#344055" />
+        <Background color="#37342f" />
         <Controls />
-        <MiniMap pannable zoomable />
       </ReactFlow>
       <div className="legend">
-        ● Selected &nbsp; <span>● Potentially affected / cycle</span> &nbsp; →
-        Imports
+        {nodes.length} files · {flowEdges.length} imports &nbsp; ● Selected
+        &nbsp; <span>● Potentially affected / cycle</span> &nbsp; → Imports
       </div>
     </div>
   );

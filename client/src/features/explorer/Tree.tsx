@@ -12,12 +12,12 @@ export function Tree({
   selected: string;
   onSelect: (path: string) => void;
 }) {
-  const root: Branch = { folders: {}, files: [] };
+  const root: Branch = { folders: Object.create(null), files: [] };
   for (const file of files) {
     const parts = file.path.split("/");
     let branch = root;
     for (const folder of parts.slice(0, -1)) {
-      branch.folders[folder] ??= { folders: {}, files: [] };
+      branch.folders[folder] ??= { folders: Object.create(null), files: [] };
       branch = branch.folders[folder];
     }
     branch.files.push(file);

@@ -6,7 +6,7 @@
     "server"
   ],
   "scripts": {
-    "dev": "concurrently -k \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev": "concurrently -k \"npm run dev -w server\" \"node scripts/dev-client.mjs\"",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",

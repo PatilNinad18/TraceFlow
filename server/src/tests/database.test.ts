@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import request from "supertest";
 import { app } from "../app.js";
-import { Repository, Analysis, File, Issue } from "../models/index.js";
+import {
+  Repository,
+  Analysis,
+  File,
+  Issue,
+  ArchiveFile,
+} from "../models/index.js";
+import { storedZip } from "./zip-fixture.js";
 import * as engine from "../analysis/engine.js";
 import { NotImplementedError } from "../utils/errors.js";
 import { connectTestDatabase, closeTestDatabase } from "./test-database.js";
@@ -14,11 +21,61 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
   afterAll(async () => {
     if (dbName) await closeTestDatabase(dbName);
   });
+  test("uploads, processes, revisits and deletes an actual ZIP repository", async () => {
+    const zip = storedZip({
+      "tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+      "src/a.ts": 'import "@/b";',
+      "src/b.ts": 'import "./a.js";',
+    });
+    const imported = await request(app)
+      .post("/api/repositories/archive?name=project.zip")
+      .set("Content-Type", "application/zip")
+      .send(zip);
+    expect(imported.status).toBe(201);
+    expect(imported.body.data.source).toBe("archive");
+    const repositoryId = imported.body.data._id;
+    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(3);
+    const started = await request(app).post(
+      `/api/repositories/${repositoryId}/analyses/start`,
+    );
+    expect(started.status).toBe(202);
+    expect(started.body.data.status).toBe("running");
+    const analysisId = started.body.data._id;
+    let status = await request(app).get(`/api/analyses/${analysisId}/status`);
+    for (let i = 0; i < 200 && status.body.data.status === "running"; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      status = await request(app).get(`/api/analyses/${analysisId}/status`);
+    }
+    expect(status.body.data.status).toBe("complete");
+    expect(status.body.data.stage).toBe("complete");
+    expect(status.body.data.edgeCount).toBe(2);
+    expect(status.body.data.cycleCount).toBe(1);
+    expect(await File.countDocuments({ analysisId })).toBe(2);
+    // Older archives did not retain their tsconfig. Re-uploading the same ZIP restores it.
+    await ArchiveFile.deleteOne({ repositoryId, path: "tsconfig.json" });
+    const restored = await request(app)
+      .post("/api/repositories/archive?name=project.zip")
+      .set("Content-Type", "application/zip")
+      .send(zip);
+    expect(restored.body.data._id).toBe(repositoryId);
+    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(3);
+    const repeated = await request(app).post(
+      `/api/repositories/${repositoryId}/analyze`,
+    );
+    expect(repeated.body.data.status).toBe("complete");
+    expect(repeated.body.data.edgeCount).toBe(2);
+    expect(await Analysis.countDocuments({ repositoryId })).toBe(2);
+    expect(
+      (await request(app).delete(`/api/repositories/${repositoryId}`)).status,
+    ).toBe(200);
+    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(0);
+  }, 20_000);
   test.each(["complete", "incomplete"])(
     "imports a public repo and persists a %s snapshot",
     async (status) => {
-      const sourceA = 'import "./b";';
+      const sourceA = 'import "@/b";';
       const sourceB = 'import "./a.js";';
+      const config = '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}';
       const metadata = () =>
         new Response(
           JSON.stringify({
@@ -58,6 +115,12 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
                   size: Buffer.byteLength(sourceB),
                   sha: "blob-b",
                 },
+                {
+                  path: "tsconfig.json",
+                  type: "blob",
+                  size: Buffer.byteLength(config),
+                  sha: "blob-config",
+                },
               ],
             }),
           ),
@@ -74,6 +137,14 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
           new Response(
             JSON.stringify({
               content: Buffer.from(sourceB).toString("base64"),
+              encoding: "base64",
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              content: Buffer.from(config).toString("base64"),
               encoding: "base64",
             }),
           ),

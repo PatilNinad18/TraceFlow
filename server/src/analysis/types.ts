@@ -22,3 +22,14 @@ export interface Cycle {
   path: string[];
   length: number;
 }
+
+export const analysisStages = [
+  "fetching",
+  "scanning",
+  "extracting",
+  "building",
+  "cycles",
+  "preparing",
+  "complete",
+] as const;
+export type AnalysisStage = (typeof analysisStages)[number];

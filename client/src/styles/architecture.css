@@ -1,0 +1,104 @@
+/* Architecture presentation */
+.architecture-canvas .graph {
+  height: 100%;
+}
+.architecture-module-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  width: 100%;
+  padding: 1px 2px;
+}
+.architecture-module-label .module-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.architecture-module-label .module-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  flex: 1;
+}
+.architecture-module-label .module-heading button {
+  background: var(--recessed);
+  box-shadow: none;
+  border: 1px solid var(--border);
+  padding: 3px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.architecture-module-label small {
+  font-size: 10px;
+  color: var(--secondary);
+  line-height: 1.4;
+}
+.architecture-tools {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 4;
+  pointer-events: none;
+}
+.architecture-tools > div,
+.architecture-tools > button {
+  pointer-events: auto;
+}
+.architecture-tools > div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.architecture-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  padding: 7px 9px;
+  background: var(--surface);
+  box-shadow: var(--raised);
+}
+.architecture-tools small {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--secondary);
+}
+.architecture-legend {
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.architecture-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 2px;
+  margin-right: 4px;
+}
+.architecture-file-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  display: block;
+  max-width: 100%;
+}

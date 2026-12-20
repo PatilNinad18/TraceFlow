@@ -9,8 +9,11 @@ import {
   History,
   PanelLeftClose,
   PanelLeftOpen,
-  GitFork,
+  Home,
+  Plus,
 } from "lucide-react";
+import { Brand } from "../components/Brand";
+import type { Repository } from "../types";
 const tabs = [
   ["Overview", LayoutDashboard],
   ["Repositories", GitBranch],
@@ -26,29 +29,53 @@ export function Sidebar({
   collapsed,
   onToggle,
   onNavigate,
+  repositories,
+  repoId,
+  onChooseRepository,
+  onHome,
+  onAnalyze,
 }: {
   tab: string;
   collapsed: boolean;
   onToggle: () => void;
   onNavigate: (name: string) => void;
+  repositories: Repository[];
+  repoId: string;
+  onChooseRepository: (id: string) => void;
+  onHome: () => void;
+  onAnalyze: () => void;
 }) {
   return (
     <aside>
-      <div className="brand">
-        <GitFork size={25} />
-        {!collapsed && (
-          <span>
-            TraceFlow<small>CODE INTELLIGENCE</small>
-          </span>
-        )}
+      <div className="sidebar-brand">
+        <Brand compact={collapsed} />
+        <button
+          className="sidebar-toggle"
+          aria-label="Toggle sidebar"
+          onClick={onToggle}
+        >
+          {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+        </button>
       </div>
-      <button
-        className="sidebar-toggle"
-        aria-label="Toggle sidebar"
-        onClick={onToggle}
-      >
-        {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-      </button>
+      {!collapsed && (
+        <label className="repo-context">
+          ACTIVE REPOSITORY
+          <select
+            aria-label="Workspace repository"
+            value={repoId}
+            onChange={(e) => onChooseRepository(e.target.value)}
+          >
+            <option value="">Select repository</option>
+            {repositories.map((repo) => (
+              <option key={repo._id} value={repo._id}>
+                {repo.owner}/{repo.name}
+                {repo.demo ? " (Demo)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!collapsed && <div className="sidebar-label">Workspace</div>}
       <nav>
         {tabs.map(([name, Icon]) => (
           <button
@@ -57,12 +84,26 @@ export function Sidebar({
             className={tab === name ? "active" : ""}
             onClick={() => onNavigate(name)}
           >
-            <Icon size={18} />
-            {!collapsed && name}
+            <Icon size={17} />
+            <span className={collapsed ? "sr-only" : ""}>{name}</span>
           </button>
         ))}
       </nav>
-      <div className="sidebar-bottom">{!collapsed && "LOCAL WORKSPACE"}</div>
+      <div className="sidebar-bottom">
+        <button onClick={onAnalyze} title="Connect repository">
+          <Plus size={15} />
+          <span className={collapsed ? "sr-only" : "sidebar-text"}>
+            Connect repository
+          </span>
+        </button>
+        <button onClick={onHome} title="Home">
+          <Home size={15} />
+          <span className={collapsed ? "sr-only" : "sidebar-text"}>
+            Product home
+          </span>
+        </button>
+        {!collapsed && <small className="sidebar-text">LOCAL WORKSPACE</small>}
+      </div>
     </aside>
   );
 }

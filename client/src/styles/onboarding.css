@@ -1,0 +1,272 @@
+/* Repository onboarding and live processing */
+.onboarding {
+  min-height: 100dvh;
+  background: var(--background);
+}
+.onboarding-nav {
+  margin: 0;
+  padding: 17px max(24px, calc((100vw - 1120px) / 2));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.onboarding-nav .quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.onboarding-main {
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 55px 24px 70px;
+}
+.onboarding-main h1 {
+  font-size: clamp(31px, 4vw, 44px);
+  line-height: 1.14;
+  letter-spacing: -0.04em;
+  margin: 12px 0 10px;
+  font-weight: 650;
+}
+.onboarding-intro {
+  font-size: 14px;
+  margin-bottom: 27px;
+  line-height: 1.75;
+}
+.submission-card {
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--raised);
+}
+.method-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 25px;
+}
+.method-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  padding: 15px;
+  background: var(--recessed);
+  box-shadow: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--secondary);
+}
+.method-tabs button.selected {
+  border-color: var(--accent);
+  background: #33291f;
+  color: var(--accent-light);
+}
+.method-tabs strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 600;
+}
+.method-tabs small {
+  font-size: 11px;
+  display: block;
+  margin-top: 3px;
+  white-space: normal;
+}
+.submission-field {
+  display: grid;
+  gap: 8px;
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--text);
+}
+.submission-field input {
+  padding: 13px 12px;
+  font-family: var(--mono);
+  font-size: 13px;
+  width: 100%;
+}
+.submission-field small {
+  font-weight: 400;
+  line-height: 1.6;
+}
+.dropzone {
+  border: 1px dashed #62503c;
+  background: var(--recessed);
+  box-shadow: var(--inset);
+  border-radius: 7px;
+  padding: 33px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  text-align: center;
+  min-height: 170px;
+  color: var(--secondary);
+}
+.dropzone.dragging {
+  background: var(--active);
+  border-color: var(--accent);
+}
+.dropzone > svg {
+  color: var(--accent-light);
+}
+.dropzone strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.dropzone input {
+  display: none;
+}
+.dropzone button {
+  font-size: 12px;
+}
+.submission-bottom {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  margin-top: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.submission-bottom small {
+  font-size: 11px;
+  max-width: 330px;
+}
+.submission-bottom .primary {
+  padding: 12px 16px;
+}
+.processing-card {
+  display: grid;
+  gap: 20px;
+}
+.processing-context {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 20px;
+}
+.processing-context > svg {
+  color: var(--accent-light);
+}
+.processing-context strong {
+  display: block;
+  font-family: var(--mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.processing-context small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+}
+.processing-context .badge {
+  margin-left: auto;
+}
+.stage-list {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.stage-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  border-bottom: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 13px;
+}
+.stage-list li:last-child {
+  border: none;
+}
+.stage-icon {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border: 1px solid var(--border);
+  background: var(--recessed);
+  border-radius: 50%;
+  color: var(--muted);
+  flex: none;
+}
+.stage-list li.current {
+  color: var(--text);
+}
+.stage-list li.current .stage-icon {
+  color: var(--accent-light);
+  border-color: var(--accent);
+}
+.stage-list li.done .stage-icon {
+  color: var(--success);
+  border-color: #41634e;
+}
+.stage-list li.done {
+  color: var(--text);
+}
+.stage-list li.failed .stage-icon {
+  color: var(--error);
+  border-color: var(--error);
+}
+.stage-list li .stage-state {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.stage-list li.current .stage-state {
+  color: var(--accent-light);
+}
+.measured-progress {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.measured-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+  border: none;
+  border-radius: 6px;
+}
+.measured-progress progress::-webkit-progress-bar {
+  background: var(--recessed);
+  border-radius: 6px;
+}
+.measured-progress progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 6px;
+}
+.spinner {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.processing-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.processing-footer small {
+  font-size: 11px;
+}
+.processing-footer button {
+  min-height: 39px;
+}

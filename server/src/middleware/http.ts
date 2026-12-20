@@ -17,6 +17,14 @@ export function errorHandler(
   _next: NextFunction,
 ) {
   if (error instanceof Error && "status" in error) {
+    if (error.status === 415) {
+      res
+        .status(415)
+        .json({
+          error: { message: "Unsupported request content type or encoding" },
+        });
+      return;
+    }
     if (error.status === 413) {
       res.status(413).json({ error: { message: "Request body is too large" } });
       return;

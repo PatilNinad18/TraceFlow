@@ -7,7 +7,11 @@ import {
   repositoryInput,
   pageSchema,
 } from "../validators/repository.js";
-import { issueInput, issueUpdate } from "../validators/issues.js";
+import {
+  issueInput,
+  issueUpdate,
+  issueCategory,
+} from "../validators/issues.js";
 import {
   createDemo,
   deleteRepository,
@@ -15,7 +19,9 @@ import {
   importRepository,
   listRepositories,
   runAnalysis,
+  startAnalysis,
 } from "../services/repositories.js";
+import { importArchive } from "../services/archive.js";
 import { getAnalysis, getFileDetail, getImpact } from "../services/analyses.js";
 import { HttpError } from "../utils/errors.js";
 
@@ -53,6 +59,21 @@ export const createDemoRepository = route(async (_req, res) =>
 export const createRepository = route(async (req, res) =>
   ok(res, await importRepository(repositoryInput.parse(req.body).url), 201),
 );
+export const createArchiveRepository = route(async (req, res) => {
+  const name = z
+    .string()
+    .trim()
+    .min(5)
+    .max(180)
+    .regex(/^[^/\\\x00]+\.zip$/i, "Choose a ZIP archive")
+    .parse(req.query.name);
+  if (!Buffer.isBuffer(req.body))
+    throw new HttpError(
+      415,
+      "Upload a ZIP archive with application/zip content type",
+    );
+  ok(res, await importArchive(name, req.body), 201);
+});
 export const getRepositories = route(async (_req, res) =>
   ok(res, await listRepositories()),
 );
@@ -66,6 +87,16 @@ export const removeRepository = route(async (req, res) => {
 export const analyzeRepository = route(async (req, res) =>
   ok(res, await runAnalysis(idSchema.parse(req.params.id)), 201),
 );
+export const startRepositoryAnalysis = route(async (req, res) =>
+  ok(res, await startAnalysis(idSchema.parse(req.params.id)), 202),
+);
+export const analysisStatus = route(async (req, res) => {
+  const analysis = await Analysis.findById(
+    idSchema.parse(req.params.id),
+  ).select("-edges -cycles");
+  if (!analysis) throw new HttpError(404, "Analysis not found");
+  ok(res, analysis);
+});
 export const repositoryAnalyses = route(async (req, res) => {
   const id = idSchema.parse(req.params.id);
   await getRepository(id);
@@ -136,15 +167,30 @@ export const listIssues = route(async (req, res) => {
       repositoryId: idSchema.optional(),
       status: z.enum(["Open", "In Progress", "Resolved"]).optional(),
       priority: z.enum(["Low", "Medium", "High", "Critical"]).optional(),
+      category: issueCategory.optional(),
       search: z.string().max(200).optional(),
     })
     .parse(req.query);
-  const { search, ...filter } = query;
+  const { search, category, ...filter } = query;
   const { page, limit } = pageSchema.parse(req.query);
   ok(
     res,
     await Issue.find({
       ...filter,
+      ...(category === "General"
+        ? {
+            $and: [
+              {
+                $or: [
+                  { category: "General" },
+                  { category: { $exists: false } },
+                ],
+              },
+            ],
+          }
+        : category
+          ? { category }
+          : {}),
       ...(search
         ? {
             title: {

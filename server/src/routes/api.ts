@@ -1,13 +1,17 @@
-import { Router } from "express";
+import { Router, raw } from "express";
+import { MAX_ARCHIVE_BYTES } from "../services/archive.js";
 import {
   health,
   dashboard,
   createDemoRepository,
   createRepository,
+  createArchiveRepository,
   getRepositories,
   repositoryDetail,
   removeRepository,
   analyzeRepository,
+  startRepositoryAnalysis,
+  analysisStatus,
   repositoryAnalyses,
   analysisDetail,
   analysisFiles,
@@ -26,12 +30,23 @@ api.get("/health", health);
 api.get("/dashboard", dashboard);
 api.post("/repositories/demo", createDemoRepository);
 api.post("/repositories", createRepository);
+api.post(
+  "/repositories/archive",
+  raw({
+    type: ["application/zip", "application/octet-stream"],
+    limit: MAX_ARCHIVE_BYTES,
+    inflate: false,
+  }),
+  createArchiveRepository,
+);
 api.get("/repositories", getRepositories);
 api.get("/repositories/:id", repositoryDetail);
 api.delete("/repositories/:id", removeRepository);
 api.post("/repositories/:id/analyze", analyzeRepository);
+api.post("/repositories/:id/analyses/start", startRepositoryAnalysis);
 api.get("/repositories/:id/analyses", repositoryAnalyses);
 api.get("/analyses/:id", analysisDetail);
+api.get("/analyses/:id/status", analysisStatus);
 api.get("/analyses/:id/files", analysisFiles);
 api.get("/analyses/:id/file", analysisFile);
 api.get("/analyses/:id/dependencies", analysisDependencies);

@@ -10,8 +10,10 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Edge as FlowEdge, Node } from "@xyflow/react";
+import type { ReactNode } from "react";
 import type { Analysis, Issue } from "./types";
-import App from "./App";
+import type { ForceLink, ForceNode } from "./features/graph/forceGraphData";
+import App, { Workspace } from "./App";
 
 // Keep the real Graph component and inspect the directed nodes and edges it
 // supplies to React Flow without requiring a browser layout engine.
@@ -20,21 +22,35 @@ vi.mock("@xyflow/react", () => ({
     nodes,
     edges,
     onNodeClick,
+    children,
   }: {
     nodes: Node[];
     edges: FlowEdge[];
     onNodeClick: (event: unknown, node: Node) => void;
+    children?: ReactNode;
   }) => (
     <div data-testid="graph">
-      {nodes.map((node) => (
-        <button
-          key={node.id}
-          data-testid={`node-${node.id}`}
-          onClick={() => onNodeClick(null, node)}
-        >
-          {String(node.data.label)}
-        </button>
-      ))}
+      {nodes.map((node) =>
+        typeof node.data.label === "string" ? (
+          <button
+            key={node.id}
+            data-testid={`node-${node.id}`}
+            onClick={() => onNodeClick(null, node)}
+          >
+            {String(node.data.label)}
+          </button>
+        ) : (
+          <div
+            key={node.id}
+            role="button"
+            tabIndex={0}
+            data-testid={`node-${node.id}`}
+            onClick={() => onNodeClick(null, node)}
+          >
+            {node.data.label as ReactNode}
+          </div>
+        ),
+      )}
       {edges.map((edge) => (
         <span
           key={edge.id}
@@ -42,11 +58,12 @@ vi.mock("@xyflow/react", () => ({
           data-color={edge.style?.stroke}
         />
       ))}
+      {children}
     </div>
   ),
   Background: () => null,
   Controls: () => null,
-  MiniMap: () => null,
+  MiniMap: () => <div data-testid="minimap" />,
   MarkerType: { ArrowClosed: "arrowclosed" },
 }));
 vi.mock("./features/explorer/SourceViewer", () => ({
@@ -54,6 +71,55 @@ vi.mock("./features/explorer/SourceViewer", () => ({
     <pre data-testid="source">{content}</pre>
   ),
 }));
+vi.mock("react-force-graph-2d", async () => {
+  const { forwardRef, useImperativeHandle } = await import("react");
+  return {
+    default: forwardRef(function MockForceGraph(
+      {
+        graphData,
+        nodeVal,
+        linkColor,
+        onNodeClick,
+        onNodeHover,
+      }: {
+        graphData: { nodes: ForceNode[]; links: ForceLink[] };
+        nodeVal: (node: ForceNode) => number;
+        linkColor: (link: ForceLink) => string;
+        onNodeClick: (node: ForceNode) => void;
+        onNodeHover: (node: ForceNode | null) => void;
+      },
+      ref,
+    ) {
+      useImperativeHandle(ref, () => ({
+        d3Force: () => undefined,
+        d3ReheatSimulation: () => undefined,
+      }));
+      return (
+        <div data-testid="force-renderer">
+          {graphData.nodes.map((node) => (
+            <button
+              key={node.id}
+              data-testid={`force-node-${node.id}`}
+              data-size={nodeVal(node)}
+              onMouseEnter={() => onNodeHover(node)}
+              onMouseLeave={() => onNodeHover(null)}
+              onClick={() => onNodeClick(node)}
+            >
+              {node.id}
+            </button>
+          ))}
+          {graphData.links.map((link) => (
+            <span
+              key={link.key}
+              data-testid={`force-edge-${link.from}-${link.to}`}
+              data-color={linkColor(link)}
+            />
+          ))}
+        </div>
+      );
+    }),
+  };
+});
 
 const paths = [
   "src/a.js",
@@ -105,8 +171,9 @@ const repositories = [
   },
 ];
 
-function setup({ graphError = false } = {}) {
+function setup({ graphError = false, landing = false } = {}) {
   let issues: Issue[] = [];
+  let statusChecks = 0;
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
@@ -115,7 +182,10 @@ function setup({ graphError = false } = {}) {
         new Response(JSON.stringify({ data }), {
           headers: { "Content-Type": "application/json" },
         });
-      if (path === "/api/repositories") return respond(repositories);
+      if (path === "/api/repositories")
+        return respond(
+          init?.method === "POST" ? repositories[0] : repositories,
+        );
       if (path === "/api/dashboard")
         return respond({
           repositories: 1,
@@ -129,6 +199,20 @@ function setup({ graphError = false } = {}) {
       if (path === "/api/repositories/repo/analyses")
         return respond([latest, previous]);
       if (path === "/api/repositories/repo/analyze") return respond(latest);
+      if (path === "/api/repositories/repo/analyses/start")
+        return respond({ ...latest, status: "running", stage: "fetching" });
+      if (path === "/api/analyses/latest/status")
+        return respond(
+          statusChecks++ === 0
+            ? {
+                ...latest,
+                status: "running",
+                stage: "scanning",
+                scannedFiles: 1,
+                totalFiles: 5,
+              }
+            : { ...latest, stage: "complete" },
+        );
       if (path === "/api/analyses/latest") return respond(latest);
       if (path === "/api/analyses/previous") return respond(previous);
       if (path.endsWith("/files"))
@@ -204,7 +288,7 @@ function setup({ graphError = false } = {}) {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <App />
+      {landing ? <App /> : <Workspace />}
     </QueryClientProvider>,
   );
   return fetchMock;
@@ -216,10 +300,111 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test("landing opens real repository submission and follows analysis status into the selected workspace", async () => {
+  window.location.hash = "";
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const fetchMock = setup({ landing: true });
+  expect(
+    screen.getByRole("heading", { name: /Understand Your Codebase/ }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Analyze Repository" })[0],
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Connect your codebase." }),
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("GitHub repository URL"), {
+    target: { value: "https://github.com/owner/example" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Analyze Repository" }));
+  await screen.findByText("Scanning source files");
+  await screen.findByRole(
+    "heading",
+    { name: "Codebase Explorer" },
+    { timeout: 8000 },
+  );
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/repositories/repo/analyses/start",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(
+    (screen.getByLabelText("Active repository") as HTMLSelectElement).value,
+  ).toBe("repo");
+}, 15000);
+
+test("ZIP submission validates selection and sends the archive before starting analysis", async () => {
+  window.location.hash = "";
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const open = vi.fn();
+  const send = vi.fn();
+  class ArchiveRequest {
+    upload: {
+      onprogress?: (event: {
+        lengthComputable: boolean;
+        loaded: number;
+        total: number;
+      }) => void;
+    } = {};
+    onload?: () => void;
+    status = 201;
+    responseText = JSON.stringify({
+      data: { ...repositories[0], source: "archive" },
+    });
+    open = open;
+    setRequestHeader() {
+      /* Test records the HTTP method and body. */
+    }
+    send(file: File) {
+      send(file);
+      this.upload.onprogress?.({
+        lengthComputable: true,
+        loaded: file.size,
+        total: file.size,
+      });
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", ArchiveRequest);
+  const fetchMock = setup({ landing: true });
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Analyze Repository" })[0],
+  );
+  await screen.findByRole("heading", { name: "Connect your codebase." });
+  fireEvent.click(screen.getByRole("button", { name: /Upload ZIP/ }));
+  const input = screen.getByLabelText("Repository ZIP archive");
+  fireEvent.change(input, {
+    target: { files: [new File(["x"], "wrong.txt")] },
+  });
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Choose a ZIP archive",
+  );
+  const zip = new File(["zip fixture"], "repository.zip", {
+    type: "application/zip",
+  });
+  fireEvent.change(input, { target: { files: [zip] } });
+  fireEvent.click(screen.getByRole("button", { name: "Analyze Repository" }));
+  await screen.findByRole(
+    "heading",
+    { name: "Codebase Explorer" },
+    { timeout: 8000 },
+  );
+  expect(open).toHaveBeenCalledWith(
+    "POST",
+    "/api/repositories/archive?name=repository.zip",
+  );
+  expect(send).toHaveBeenCalledWith(zip);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/repositories/repo/analyses/start",
+    expect.objectContaining({ method: "POST" }),
+  );
+}, 15000);
+
 test("renders dependency graph, applies filters, shows impact and highlights the exact selected cycle", async () => {
   setup();
   fireEvent.click(screen.getByRole("button", { name: "Dependency Graph" }));
   await screen.findByTestId(`edge-${a}-${b}`);
+  expect(screen.getByRole("main").classList.contains("graph-page")).toBe(true);
+  expect(screen.queryByTestId("minimap")).toBeNull();
   expect(
     within(screen.getByTestId("graph")).getAllByRole("button"),
   ).toHaveLength(5);
@@ -235,6 +420,8 @@ test("renders dependency graph, applies filters, shows impact and highlights the
   expect(screen.queryByTestId("node-other/isolated.js")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Impact Analysis" }));
   await screen.findByText("Maximum depth: 2");
+  expect(screen.getByRole("main").classList.contains("graph-page")).toBe(true);
+  expect(screen.queryByTestId("minimap")).toBeNull();
   expect(
     screen.getByText("Potentially affected files").previousElementSibling
       ?.textContent,
@@ -243,19 +430,70 @@ test("renders dependency graph, applies filters, shows impact and highlights the
     screen.getByRole("button", { name: "Circular Dependencies" }),
   );
   await screen.findByRole("button", { name: /Cycle 1/ });
+  expect(screen.getByRole("main").classList.contains("graph-page")).toBe(true);
+  expect(screen.queryByTestId("minimap")).toBeNull();
   expect(screen.getByTestId(`edge-${a}-${b}`).getAttribute("data-color")).toBe(
-    "#fbbf24",
+    "#c18b55",
   );
   expect(screen.getByTestId(`edge-${a}-${c}`).getAttribute("data-color")).toBe(
-    "#74829d",
+    "#8799b1",
   );
   fireEvent.click(screen.getByRole("button", { name: /Cycle 2/ }));
   expect(screen.getByTestId(`edge-${a}-${c}`).getAttribute("data-color")).toBe(
-    "#fbbf24",
+    "#c18b55",
   );
   expect(screen.getByTestId(`edge-${a}-${b}`).getAttribute("data-color")).toBe(
-    "#74829d",
+    "#8799b1",
   );
+});
+
+test("switches to grouped architecture without reanalyzing and preserves file selection and filters", async () => {
+  const fetchMock = setup();
+  fireEvent.click(screen.getByRole("button", { name: "Impact Analysis" }));
+  await screen.findByText("Maximum depth: 2");
+  fireEvent.change(screen.getByLabelText("Folder filter"), {
+    target: { value: "src/" },
+  });
+  fireEvent.change(screen.getByLabelText("Graph Style"), {
+    target: { value: "architecture" },
+  });
+  await screen.findByTestId("node-module:src");
+  expect(screen.queryByTestId("node-module:other")).toBeNull();
+  expect(
+    (screen.getByLabelText("Selected file") as HTMLSelectElement).value,
+  ).toBe(a);
+  fireEvent.click(screen.getByRole("button", { name: "Expand src" }));
+  expect(screen.getByTestId(`edge-file:${a}-file:${b}`)).toBeTruthy();
+  expect(screen.getByText("Maximum depth: 2")).toBeTruthy();
+  fireEvent.click(screen.getByTestId(`node-file:${b}`));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/analyses/latest/impact?path=${encodeURIComponent(b)}`,
+      expect.objectContaining({ method: "GET" }),
+    ),
+  );
+  fireEvent.change(screen.getByLabelText("Graph Style"), {
+    target: { value: "flow" },
+  });
+  expect(screen.getByTestId(`node-${a}`)).toBeTruthy();
+  expect(
+    (screen.getByLabelText("Selected file") as HTMLSelectElement).value,
+  ).toBe(b);
+  expect(
+    (screen.getByLabelText("Folder filter") as HTMLSelectElement).value,
+  ).toBe("src/");
+  fireEvent.change(screen.getByLabelText("Graph Style"), {
+    target: { value: "architecture" },
+  });
+  expect(screen.getByTestId(`node-file:${b}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Reset layout" }));
+  expect(screen.queryByTestId(`node-file:${b}`)).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(
+      ([path, init]) =>
+        String(path).includes("/analy") && init?.method === "POST",
+    ),
+  ).toBe(false);
 });
 
 test("reports dependency request errors instead of an empty graph", async () => {
@@ -267,6 +505,82 @@ test("reports dependency request errors instead of an empty graph", async () => 
   expect(screen.queryByTestId("graph")).toBeNull();
 });
 
+test("force graph uses snapshot metrics, keeps filters and selection across styles, and highlights the chosen cycle", async () => {
+  const fetchMock = setup();
+  fireEvent.click(screen.getByRole("button", { name: "Dependency Graph" }));
+  await screen.findByTestId(`node-${a}`);
+  const style = screen.getByLabelText("Graph Style") as HTMLSelectElement;
+  expect([...style.options].map((option) => option.text)).toEqual([
+    "Dependency Flow",
+    "Architecture View",
+    "Force-Directed Graph",
+  ]);
+  fireEvent.change(style, { target: { value: "force" } });
+  const node = await screen.findByTestId(`force-node-${a}`);
+  const radiusSquared = node.getAttribute("data-size");
+  fireEvent.mouseEnter(node);
+  expect(screen.getByRole("tooltip").textContent).toContain(
+    "2 incoming · 2 outgoing",
+  );
+  fireEvent.mouseLeave(node);
+  fireEvent.change(screen.getByLabelText("Folder filter"), {
+    target: { value: "src/" },
+  });
+  expect(screen.queryByTestId(`force-node-${d}`)).toBeNull();
+  expect(screen.getByTestId(`force-node-${a}`).getAttribute("data-size")).toBe(
+    radiusSquared,
+  );
+  fireEvent.change(screen.getByLabelText("Search graph"), {
+    target: { value: "b.js" },
+  });
+  expect(screen.queryByTestId(`force-node-${a}`)).toBeNull();
+  fireEvent.click(screen.getByTestId(`force-node-${b}`));
+  expect(
+    (screen.getByLabelText("Selected file") as HTMLSelectElement).value,
+  ).toBe(b);
+  fireEvent.change(style, { target: { value: "flow" } });
+  expect(screen.getByTestId(`node-${b}`)).toBeTruthy();
+  expect(screen.queryByTestId(`node-${a}`)).toBeNull();
+  fireEvent.change(style, { target: { value: "force" } });
+  fireEvent.change(screen.getByLabelText("Search graph"), {
+    target: { value: "" },
+  });
+  fireEvent.change(screen.getByLabelText("Node size metric"), {
+    target: { value: "uniform" },
+  });
+  expect(screen.getByTestId(`force-node-${a}`).getAttribute("data-size")).toBe(
+    "64",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Impact Analysis" }));
+  await screen.findByText("Maximum depth: 2");
+  expect(screen.getByTestId("force-renderer")).toBeTruthy();
+  expect(screen.getByText("Direct", { exact: true })).toBeTruthy();
+  expect(screen.getByText("Transitive", { exact: true })).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Circular Dependencies" }),
+  );
+  await screen.findByRole("button", { name: /Cycle 1/ });
+  expect(
+    screen.getByTestId(`force-edge-${a}-${b}`).getAttribute("data-color"),
+  ).toBe("#ffc781");
+  expect(
+    screen.getByTestId(`force-edge-${a}-${c}`).getAttribute("data-color"),
+  ).toMatch(/^#[0-9a-f]{6}90$/);
+  fireEvent.click(screen.getByRole("button", { name: /Cycle 2/ }));
+  expect(
+    screen.getByTestId(`force-edge-${a}-${c}`).getAttribute("data-color"),
+  ).toBe("#ffc781");
+  expect(
+    screen.getByTestId(`force-edge-${a}-${b}`).getAttribute("data-color"),
+  ).toMatch(/^#[0-9a-f]{6}90$/);
+  expect(
+    fetchMock.mock.calls.some(
+      ([path, init]) =>
+        String(path).includes("/analy") && init?.method === "POST",
+    ),
+  ).toBe(false);
+}, 15000);
+
 test("opens earlier snapshots and returns to the latest after reanalysis", async () => {
   const fetchMock = setup();
   fireEvent.click(screen.getByRole("button", { name: "Analysis History" }));
@@ -275,9 +589,7 @@ test("opens earlier snapshots and returns to the latest after reanalysis", async
   expect((await screen.findByTestId("source")).textContent).toBe(
     "source for old.js",
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Repositories" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Repositories" }));
   fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
   await screen.findByText("Analysis attempt saved");
   expect(fetchMock).toHaveBeenCalledWith(
@@ -321,7 +633,13 @@ test("creates, edits and deletes a file-associated issue", async () => {
     target: { value: "Resolved" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save issue" }));
-  await screen.findByText(/Resolved · Medium/);
+  await waitFor(() =>
+    expect(
+      within(
+        screen.getByText("Review dependency").closest("article")!,
+      ).getByText("Resolved"),
+    ).toBeTruthy(),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await screen.findByText("No issues found.");
 });

@@ -19,10 +19,11 @@ describe("dependency parser", () => {
       { specifier: "./nested", kind: "export" },
       { specifier: "./missing", kind: "export" },
       { specifier: "react", kind: "import" },
+      { specifier: "./dynamic.js", kind: "import" },
     ]);
   });
 
-  test("includes namespace re-exports and skips local exports and require calls", () => {
+  test("includes namespace re-exports and literal require calls, but skips local exports", () => {
     const content = [
       'export * as helpers from "./helpers";',
       'const local = require("./commonjs");',
@@ -31,7 +32,10 @@ describe("dependency parser", () => {
     ].join("\n");
     expect(
       parseDependencies({ path: "src/main.js", content, size: content.length }),
-    ).toEqual([{ specifier: "./helpers", kind: "export" }]);
+    ).toEqual([
+      { specifier: "./helpers", kind: "export" },
+      { specifier: "./commonjs", kind: "import" },
+    ]);
   });
 
   test("supports TSX and includes type-only module references", () => {
@@ -65,6 +69,18 @@ describe("dependency parser", () => {
     expect(() =>
       parseDependencies({ path: "src/bad.js", content, size: content.length }),
     ).toThrow(SyntaxError);
+  });
+
+  test("extracts nested literal dynamic imports and skips computed or shadowed require calls", () => {
+    const content = `async function load() { await import('./lazy'); require('./runtime'); }
+      function custom(require) { require('./shadowed'); }
+      import(name); require(name);`;
+    expect(
+      parseDependencies({ path: "src/main.js", content, size: content.length }),
+    ).toEqual([
+      { specifier: "./lazy", kind: "import" },
+      { specifier: "./runtime", kind: "import" },
+    ]);
   });
 });
 
@@ -291,9 +307,63 @@ test("analyzes source into resolved edges and a closed cycle", () => {
   });
 });
 
+test("resolves declared aliases, root imports and inherited config against only repository files", () => {
+  const makeFile = (path: string, content: string) => ({
+    path,
+    content,
+    size: Buffer.byteLength(content),
+  });
+  const files = [
+    makeFile(
+      "project/src/app/page.tsx",
+      `import View from '@/components/View'; import { data } from 'lib/data'; import 'react'; import '@/missing'; const lazy = import('@/components/View');`,
+    ),
+    makeFile(
+      "project/src/components/View.tsx",
+      `export default function View() { return null; }`,
+    ),
+    makeFile("project/src/lib/data.ts", `export const data = 1;`),
+    makeFile("project/scripts/main.cjs", `require('../src/lib/data.ts');`),
+  ];
+  const configs = [
+    makeFile(
+      "project/tsconfig.json",
+      `{"extends":"./tsconfig.base.json", "compilerOptions":{"moduleResolution":"bundler"}}`,
+    ),
+    makeFile(
+      "project/tsconfig.base.json",
+      `{// comment\n"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]},},}`,
+    ),
+  ];
+  expect(analyze(files, undefined, configs).edges).toEqual([
+    {
+      source: "project/src/app/page.tsx",
+      target: "project/src/components/View.tsx",
+    },
+    { source: "project/src/app/page.tsx", target: "project/src/lib/data.ts" },
+    { source: "project/scripts/main.cjs", target: "project/src/lib/data.ts" },
+  ]);
+  expect(analyze(files).edges).toEqual([
+    { source: "project/scripts/main.cjs", target: "project/src/lib/data.ts" },
+  ]);
+});
+
 test("demo data is predetermined", () => {
   expect(demoImpact("src/config.js").maxDepth).toBe(3);
   expect(demoCycles[0].length).toBe(2);
+});
+
+test("reports analysis stages as each real engine operation starts", async () => {
+  const stages: string[] = [];
+  const files = [
+    { path: "a.ts", content: 'import "./b.js";', size: 16 },
+    { path: "b.ts", content: "export const value = 1;", size: 23 },
+  ];
+  const graph = await analyze(files, async (stage) => {
+    stages.push(stage);
+  });
+  expect(stages).toEqual(["extracting", "building", "cycles"]);
+  expect(graph).toEqual(analyze(files));
 });
 
 test("engine deduplicates edges and identifies malformed source", () => {

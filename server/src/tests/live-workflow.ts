@@ -18,9 +18,25 @@ async function verify() {
     const imported = await api.post("/api/repositories").send({ url });
     assert.equal(imported.status, 201, imported.body.error?.message);
     const repoId = imported.body.data._id;
-    const analyzed = await api.post(`/api/repositories/${repoId}/analyze`);
-    assert.equal(analyzed.status, 201, analyzed.body.error?.message);
-    const snapshot = analyzed.body.data;
+    const analyzed = await api.post(
+      `/api/repositories/${repoId}/analyses/start`,
+    );
+    assert.equal(analyzed.status, 202, analyzed.body.error?.message);
+    assert.equal(analyzed.body.data.status, "running");
+    const observedStages = new Set<string>([analyzed.body.data.stage]);
+    console.log(`Started analysis: ${analyzed.body.data.stage}`);
+    let snapshot = analyzed.body.data;
+    const deadline = Date.now() + 180_000;
+    while (snapshot.status === "running" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const status = await api.get(`/api/analyses/${snapshot._id}/status`);
+      assert.equal(status.status, 200, status.body.error?.message);
+      snapshot = status.body.data;
+      if (snapshot.stage && !observedStages.has(snapshot.stage)) {
+        observedStages.add(snapshot.stage);
+        console.log(`Observed stage: ${snapshot.stage}`);
+      }
+    }
     assert.equal(snapshot.status, "complete", snapshot.message);
     assert.ok(
       snapshot.sha && snapshot.fileCount > 0,
@@ -67,13 +83,11 @@ async function verify() {
       .map((edge) => edge.source);
     assert.deepEqual([...result.direct].sort(), [...new Set(direct)].sort());
     assert.equal(result.depths[path], undefined);
-    const issue = await api
-      .post("/api/issues")
-      .send({
-        repositoryId: repoId,
-        title: "Live workflow verification",
-        files: [path],
-      });
+    const issue = await api.post("/api/issues").send({
+      repositoryId: repoId,
+      title: "Live workflow verification",
+      files: [path],
+    });
     assert.equal(issue.status, 201, issue.body.error?.message);
     const issueId = issue.body.data._id;
     const updated = await api
@@ -95,6 +109,7 @@ async function verify() {
           files: snapshot.fileCount,
           edges: edges.length,
           cycles: paths.length,
+          observedStages: [...observedStages],
           impact: {
             file: path,
             direct: result.direct.length,

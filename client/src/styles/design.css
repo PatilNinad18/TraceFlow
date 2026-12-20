@@ -1,0 +1,298 @@
+/* Shared industrial surfaces and controls */
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button {
+  box-shadow: var(--raised);
+  transition:
+    background 0.14s,
+    border-color 0.14s,
+    box-shadow 0.14s,
+    color 0.14s;
+}
+button:active:not(:disabled) {
+  box-shadow: var(--inset);
+}
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+input,
+select,
+textarea {
+  box-shadow: var(--inset);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--secondary);
+}
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  letter-spacing: -0.01em;
+  border-color: #d1a477;
+  box-shadow:
+    inset 0 1px 0 #f8d0a640,
+    3px 4px 10px #100e0a66;
+}
+.primary:hover {
+  background: var(--accent-light);
+  border-color: var(--accent-light);
+}
+.quiet {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  color: var(--secondary);
+}
+.quiet:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+button svg,
+a svg {
+  flex-shrink: 0;
+}
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.brand-symbol {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  color: var(--accent-light);
+  border: 1px solid #6b5139;
+  background: #32291f;
+  border-radius: 8px;
+  box-shadow: var(--raised);
+}
+.brand-name {
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: -0.045em;
+}
+.brand-name small {
+  display: block;
+  margin-top: 4px;
+  color: var(--secondary);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  font-weight: 500;
+}
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-light);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.015em;
+  text-transform: capitalize;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+.badge[data-status="complete"],
+.badge[data-status="Resolved"] {
+  color: var(--success);
+  border-color: #345244;
+  background: #24332b;
+}
+.badge[data-status="failed"] {
+  color: var(--error);
+  border-color: #65413b;
+  background: #362824;
+}
+.badge[data-status="incomplete"],
+.badge[data-status="running"],
+.badge[data-status="In Progress"] {
+  color: var(--warning);
+  border-color: #644b30;
+  background: #362d21;
+}
+.mono,
+.repo-meta,
+.pathlist button,
+.treefile,
+.source h3,
+.history-commit,
+.repo-context select {
+  font-family: var(--mono);
+}
+code {
+  font-family: var(--mono);
+}
+.sectionhead h2 {
+  margin: 14px 0;
+}
+.sectionhead {
+  margin: 22px 0 11px;
+}
+.notice {
+  background: #30291f;
+  color: var(--accent-light);
+  border-color: #59442f;
+}
+.notice.error {
+  color: var(--error);
+  border-color: #75463d;
+  background: #352521;
+}
+.panel {
+  box-shadow: inset 0 1px 0 #ffffff04;
+}
+.toolbar {
+  gap: 10px;
+}
+.toolbar select {
+  max-width: 100%;
+  min-width: 0;
+}
+.graph-toolbar {
+  flex-wrap: wrap;
+}
+.graph-toolbar > input {
+  min-width: 140px;
+  flex: 1 1 180px !important;
+}
+.graph-toolbar > select {
+  max-width: min(38%, 330px);
+}
+.graph-style-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.graph-style-select select {
+  color: var(--text);
+  box-shadow: var(--raised);
+  border-color: #634c34;
+  background: #2b251e;
+  min-height: 39px;
+}
+.graph .react-flow {
+  --xy-background-color: var(--recessed);
+  --xy-controls-button-background-color: var(--surface-secondary);
+  --xy-controls-button-background-color-hover: var(--active);
+  --xy-controls-button-color: var(--text);
+  --xy-controls-button-color-hover: var(--accent-light);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-box-shadow: none;
+  --xy-handle-background-color: var(--accent);
+  --xy-handle-border-color: var(--recessed);
+  --xy-edge-stroke: var(--secondary);
+}
+.graph .react-flow__controls-button {
+  border-radius: 0;
+  box-shadow: none;
+  padding: 5px;
+}
+.graph .react-flow__node {
+  font-family: var(--mono);
+}
+.graph .react-flow__handle {
+  width: 6px;
+  height: 6px;
+}
+.graph .legend {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  z-index: 3;
+}
+.graph-page > header {
+  flex-shrink: 0;
+}
+.graphlayout {
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 305px);
+}
+.info > h3 {
+  margin-top: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.info .metric {
+  border-bottom: 1px solid var(--border);
+  padding: 13px 0;
+}
+.pathlist button {
+  background: var(--recessed);
+  box-shadow: none;
+  color: var(--text);
+  font-size: 11px;
+}
+.pathlist button:hover {
+  background: var(--active);
+  color: var(--accent-light);
+}
+.tree,
+.source,
+.info {
+  background: #201f1d;
+}
+.source h3 {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.treefile {
+  box-shadow: none;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.treefile:hover {
+  border: 0;
+  background: var(--surface-secondary);
+}
+.treefile.active {
+  background: var(--active);
+  color: var(--accent-light);
+}
+.filetype {
+  font-size: 9px;
+}
+.form label {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.form input,
+.form textarea,
+.form select {
+  color: var(--text);
+}
+.form {
+  box-shadow: var(--raised);
+}
