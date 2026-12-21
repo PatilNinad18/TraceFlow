@@ -8,6 +8,6 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://traceflow-mq9x.onrender.com/api/:splat"
+  to = "https://tracelyt-api.onrender.com/api/health/api/:splat"
   status = 200
   force = true
