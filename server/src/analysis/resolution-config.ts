@@ -2,9 +2,7 @@ import { posix } from "node:path";
 import ts from "typescript";
 import { resolveImport } from "./import-resolver.js";
 import type { SourceFile } from "./types.js";
-
-export const isResolutionConfig = (path: string) =>
-  /(?:^|\/)(?:tsconfig|jsconfig)(?:\.[^/]+)?\.json$/i.test(path);
+export { isResolutionConfig } from "./languages.js";
 
 /** Resolve configured aliases entirely within the fetched repository snapshot. */
 export function createImportResolver(

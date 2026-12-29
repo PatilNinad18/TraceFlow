@@ -1,6 +1,6 @@
 # Tracelyt
 
-**Codebase intelligence and change impact analyzer for JavaScript and TypeScript repositories.**
+**Multi-language codebase intelligence and change impact analyzer.**
 
 Tracelyt is a full-stack MERN application that imports a public GitHub repository or ZIP archive, analyzes its source code, and turns internal imports into an interactive dependency graph. Developers can explore files, trace potential change impact, detect circular dependencies, manage engineering issues, and revisit previous analysis snapshots.
 
@@ -18,7 +18,7 @@ As a codebase grows, it becomes difficult to determine which files depend on one
 
 ## Key features
 
-- **Repository import and analysis** — Import a public GitHub URL or upload a ZIP, follow live analysis progress, and reanalyze to create a new snapshot.
+- **Repository import and analysis** — Import a public GitHub URL or upload a ZIP, analyze supported files across multiple languages, follow live analysis progress, and reanalyze to create a new snapshot.
 - **Codebase explorer** — Browse the source tree, read syntax-highlighted source, and inspect a file's imports, dependencies and dependents.
 - **Interactive dependency graphs** — Switch between Dependency Flow, expandable Architecture View and Force-Directed Graph. Search, filter by folder, focus on direct neighbors, and select files for details.
 - **Change impact analysis** — Identify direct and transitive dependents, with shortest dependency depths.
@@ -40,14 +40,14 @@ Click any capture to view it at full size.
 
 ## Technology stack
 
-| Layer             | Technologies                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| Frontend          | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query                                   |
-| Graphs and editor | React Flow, react-force-graph-2d, D3 force simulation, Monaco Editor, Lucide icons         |
-| Backend           | Node.js 22, Express, TypeScript, Zod                                                       |
-| Analysis          | Babel Parser and Traverse, TypeScript module resolution, GitHub REST API, yauzl ZIP reader |
-| Database          | MongoDB, Mongoose                                                                          |
-| Testing and CI    | Vitest, Supertest, React Testing Library, ESLint, GitHub Actions, Docker                   |
+| Layer             | Technologies                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| Frontend          | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query                                                     |
+| Graphs and editor | React Flow, react-force-graph-2d, D3 force simulation, Monaco Editor, Lucide icons                           |
+| Backend           | Node.js 22, Express, TypeScript, Zod                                                                         |
+| Analysis          | Babel Parser and Traverse, Tree-sitter WASM, TypeScript module resolution, GitHub REST API, yauzl ZIP reader |
+| Database          | MongoDB, Mongoose                                                                                            |
+| Testing and CI    | Vitest, Supertest, React Testing Library, ESLint, GitHub Actions, Docker                                     |
 
 ## Application architecture
 
@@ -59,7 +59,7 @@ flowchart LR
     Repo -->|Commit tree and blobs| GitHub["Public GitHub REST API"]
     Repo -->|Validate and read| ZIP["ZIP archive reader"]
     Repo --> Engine["Source analysis engine"]
-    Engine --> AST["Babel AST extraction"]
+    Engine --> AST["Babel / Tree-sitter AST extraction"]
     AST --> Resolver["Internal import resolution"]
     Resolver --> Graph["Directed dependency graph"]
     Graph --> DFS["DFS cycle detection"]
@@ -74,9 +74,9 @@ The frontend polls persisted analysis status and renders the resulting graph, so
 
 ### Backend analysis pipeline
 
-1. **Fetch and scan** the selected GitHub commit or validated ZIP archive. Retain supported JavaScript and TypeScript files and module-resolution configuration.
+1. **Fetch and scan** the selected GitHub commit or validated ZIP archive. Retain supported source files and module-resolution configuration.
 2. **Save source files** under a new analysis snapshot in MongoDB.
-3. **Extract dependencies** from each source file using Babel's AST.
+3. **Extract dependencies** using Babel for JavaScript and TypeScript and Tree-sitter for the other supported languages.
 4. **Resolve imports** against the captured repository inventory and deduplicate directed edges from importer to imported file.
 5. **Detect cycles** in the resulting graph, enforce resource limits, and save results and status.
 6. **Serve impact results on demand** using reverse BFS over the saved graph.
@@ -85,14 +85,28 @@ The progress stages exposed by the API reflect fetching, scanning, extracting, b
 
 ### Analysis algorithms
 
-| Algorithm                                                     | Implementation                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Babel AST parsing](server/src/analysis/dependency-parser.ts) | Parses JavaScript, JSX, TypeScript and TSX. Extracts static imports, re-exports, type-only references, literal dynamic imports and unshadowed literal CommonJS calls.                                                                                                                                       |
-| [Import resolution](server/src/analysis/import-resolver.ts)   | Normalizes repository-relative paths and tries exact matches, supported extensions, TypeScript ESM source equivalents and directory indexes. [Configured aliases](server/src/analysis/resolution-config.ts) resolve local `tsconfig.json` or `jsconfig.json` paths and base URLs against the same snapshot. |
-| [Reverse BFS](server/src/analysis/impact-analyzer.ts)         | Builds reverse adjacency and visits dependents in breadth-first order. Each file is recorded once with its shortest hop distance. Depth one is direct impact, greater depths are transitive impact. Time and auxiliary space are O(V + E).                                                                  |
-| [Directed DFS](server/src/analysis/cycle-detector.ts)         | Finds strongly connected components using forward and reverse DFS, then enumerates simple cycles using path-local backtracking and stable vertex ordering. Handles self-imports and overlapping cycles without rotational duplicates. Enumeration has exponential worst-case output and is bounded.         |
+| Algorithm                                                                      | Implementation                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Babel AST parsing](server/src/analysis/dependency-parser.ts)                  | Parses JavaScript, JSX, TypeScript and TSX. Extracts static imports, re-exports, type-only references, literal dynamic imports and unshadowed literal CommonJS calls.                                                                                                                                       |
+| [Import resolution](server/src/analysis/import-resolver.ts)                    | Normalizes repository-relative paths and tries exact matches, supported extensions, TypeScript ESM source equivalents and directory indexes. [Configured aliases](server/src/analysis/resolution-config.ts) resolve local `tsconfig.json` or `jsconfig.json` paths and base URLs against the same snapshot. |
+| [Multi-language parsing and resolution](server/src/analysis/foreign-parser.ts) | Uses precompiled Tree-sitter grammars for explicit Python, Java, Go, Rust and C/C++ dependency declarations, then resolves captured internal targets using [language-specific rules](server/src/analysis/language-resolver.ts).                                                                             |
+| [Reverse BFS](server/src/analysis/impact-analyzer.ts)                          | Builds reverse adjacency and visits dependents in breadth-first order. Each file is recorded once with its shortest hop distance. Depth one is direct impact, greater depths are transitive impact. Time and auxiliary space are O(V + E).                                                                  |
+| [Directed DFS](server/src/analysis/cycle-detector.ts)                          | Finds strongly connected components using forward and reverse DFS, then enumerates simple cycles using path-local backtracking and stable vertex ordering. Handles self-imports and overlapping cycles without rotational duplicates. Enumeration has exponential worst-case output and is bounded.         |
 
 Here, V is the number of source files and E is the number of resolved internal edges. Import direction is `importer → imported file`. A directed path such as `a.ts → b.ts → a.ts` represents a two-file cycle.
+
+### Supported languages
+
+| Language                | File extensions                                              | Internal dependency resolution                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| JavaScript / TypeScript | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts` | Static imports, re-exports, literal dynamic imports and CommonJS, relative paths and configured aliases.                                        |
+| Python                  | `.py`, `.pyi`                                                | `import` and `from … import`, aliases, relative imports, package initializers and common source roots.                                          |
+| Java                    | `.java`                                                      | Explicit type imports, static member imports and package wildcard imports.                                                                      |
+| Go                      | `.go`                                                        | Literal package imports through captured `go.mod` module paths, including grouped imports.                                                      |
+| Rust                    | `.rs`                                                        | External `mod` declarations, literal top-level `#[path]` modules, and local `use` paths including `crate`, `self`, `super` and grouped imports. |
+| C / C++                 | `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`     | Quoted and angle-bracket `#include` directives with repository-relative and conventional `include` paths.                                       |
+
+Language-specific references become the same directed file graph. Existing graph views, reverse BFS, DFS cycle detection, issue management and history work with mixed-language snapshots. The source explorer selects syntax highlighting and file labels by extension. Reanalyze imported GitHub repositories to capture newly supported files. For older ZIP repositories, upload the same ZIP again before reanalysis to restore files the previous scanner omitted.
 
 ## MongoDB database design
 
@@ -192,16 +206,18 @@ See the [complete API reference](docs/API.md) for request fields, pagination, sy
 
 ## Automated testing and verification
 
-| Check                               | Independent review milestone | Final local verification |
-| ----------------------------------- | ---------------------------: | -----------------------: |
-| Backend tests                       |                    55 passed |                65 passed |
-| Frontend tests                      |                     6 passed |                18 passed |
-| Skipped tests with isolated MongoDB |                            0 |                        0 |
-| ESLint                              |                       Passed |                   Passed |
-| TypeScript checks                   |                       Passed |                   Passed |
-| Production builds                   |                       Passed |                   Passed |
+| Check                               | Independent review milestone | Submission | Multi-language verification |
+| ----------------------------------- | ---------------------------: | ---------: | --------------------------: |
+| Backend tests                       |                    55 passed |  65 passed |                   72 passed |
+| Frontend tests                      |                     6 passed |  18 passed |                   27 passed |
+| Skipped tests with isolated MongoDB |                            0 |          0 |                           0 |
+| ESLint                              |                       Passed |     Passed |                      Passed |
+| TypeScript checks                   |                       Passed |     Passed |                      Passed |
+| Production builds                   |                       Passed |     Passed |                      Passed |
 
 The initial Code0 verification reported 40 passing backend tests and three skipped MongoDB-dependent tests. Subsequent independent Codex review and later product development expanded the coverage. The suites cover parsing, path resolution, BFS and DFS, API responses, archive imports, persistence, database isolation, issue workflows, graph style switching, filtering and selected-cycle highlighting. Component tests mock browser graph rendering where needed.
+
+The multi-language verification also exercised all newly supported languages and analyzed a local mixed-language portfolio checkout containing 59 source files, including 7 Python files, and 89 internal dependency edges, including 10 Python edges.
 
 Run the checks locally with the following commands.
 
@@ -265,7 +281,7 @@ See [architecture](docs/ARCHITECTURE.md) and [implementation decisions](docs/IMP
 
 ## Known limitations
 
-- Language coverage is limited to supported JavaScript and TypeScript source files. External package relationships, computed import expressions, unsupported assets and other bundler-specific resolution conventions may be absent.
+- Language coverage is limited to the supported extensions listed above. External packages, computed imports, unsupported assets, macro-generated includes and custom build-system resolution may be absent. Go package imports and Java wildcard imports can link multiple captured files as potential dependencies. Implicit same-package references, cross-language runtime calls, Rust external crate resolution and compiler-specific symbol binding are outside this source-level analysis. Tree-sitter extracts valid dependency statements from partially parsed files.
 - Static dependency reachability indicates potential change impact. Runtime behavior and business impact require additional investigation.
 - Large or densely cyclic repositories can exceed configured limits and receive an explicit failed-analysis diagnostic.
 - Asynchronous analysis runs within a single backend process. A durable job queue and additional graph virtualization would help at larger scale.

@@ -26,6 +26,8 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       "tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
       "src/a.ts": 'import "@/b";',
       "src/b.ts": 'import "./a.js";',
+      "python/a.py": "from . import b",
+      "python/b.py": "from . import a",
     });
     const imported = await request(app)
       .post("/api/repositories/archive?name=project.zip")
@@ -34,7 +36,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     expect(imported.status).toBe(201);
     expect(imported.body.data.source).toBe("archive");
     const repositoryId = imported.body.data._id;
-    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(3);
+    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(5);
     const started = await request(app).post(
       `/api/repositories/${repositoryId}/analyses/start`,
     );
@@ -48,22 +50,32 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     }
     expect(status.body.data.status).toBe("complete");
     expect(status.body.data.stage).toBe("complete");
-    expect(status.body.data.edgeCount).toBe(2);
-    expect(status.body.data.cycleCount).toBe(1);
-    expect(await File.countDocuments({ analysisId })).toBe(2);
-    // Older archives did not retain their tsconfig. Re-uploading the same ZIP restores it.
-    await ArchiveFile.deleteOne({ repositoryId, path: "tsconfig.json" });
+    expect(status.body.data.edgeCount).toBe(4);
+    expect(status.body.data.cycleCount).toBe(2);
+    expect(await File.countDocuments({ analysisId })).toBe(4);
+    const impact = await request(app)
+      .get(`/api/analyses/${analysisId}/impact`)
+      .query({ path: "python/a.py" });
+    expect(impact.body.data).toMatchObject({
+      direct: ["python/b.py"],
+      maxDepth: 1,
+    });
+    // Older archives lacked configuration and non-JS/TS files; re-upload restores missing entries.
+    await ArchiveFile.deleteMany({
+      repositoryId,
+      path: { $in: ["tsconfig.json", "python/a.py", "python/b.py"] },
+    });
     const restored = await request(app)
       .post("/api/repositories/archive?name=project.zip")
       .set("Content-Type", "application/zip")
       .send(zip);
     expect(restored.body.data._id).toBe(repositoryId);
-    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(3);
+    expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(5);
     const repeated = await request(app).post(
       `/api/repositories/${repositoryId}/analyze`,
     );
     expect(repeated.body.data.status).toBe("complete");
-    expect(repeated.body.data.edgeCount).toBe(2);
+    expect(repeated.body.data.edgeCount).toBe(4);
     expect(await Analysis.countDocuments({ repositoryId })).toBe(2);
     expect(
       (await request(app).delete(`/api/repositories/${repositoryId}`)).status,
@@ -76,6 +88,8 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       const sourceA = 'import "@/b";';
       const sourceB = 'import "./a.js";';
       const config = '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}';
+      const pyA = "from . import helper";
+      const pyB = "def help(): pass";
       const metadata = () =>
         new Response(
           JSON.stringify({
@@ -121,6 +135,24 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
                   size: Buffer.byteLength(config),
                   sha: "blob-config",
                 },
+                {
+                  path: "python/main.py",
+                  type: "blob",
+                  size: Buffer.byteLength(pyA),
+                  sha: "blob-py-a",
+                },
+                {
+                  path: "python/helper.py",
+                  type: "blob",
+                  size: Buffer.byteLength(pyB),
+                  sha: "blob-py-b",
+                },
+                {
+                  path: "python/.venv/skip.py",
+                  type: "blob",
+                  size: 1,
+                  sha: "skip",
+                },
               ],
             }),
           ),
@@ -148,6 +180,22 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
               encoding: "base64",
             }),
           ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              content: Buffer.from(pyA).toString("base64"),
+              encoding: "base64",
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              content: Buffer.from(pyB).toString("base64"),
+              encoding: "base64",
+            }),
+          ),
         );
       const unavailable =
         status === "incomplete"
@@ -167,7 +215,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
         expect(analyzed.status).toBe(201);
         expect(analyzed.body.data.status).toBe(status);
         const analysisId = analyzed.body.data._id;
-        expect(await File.countDocuments({ analysisId })).toBe(2);
+        expect(await File.countDocuments({ analysisId })).toBe(4);
         const dependencies = await request(app).get(
           `/api/analyses/${analysisId}/dependencies`,
         );
@@ -183,6 +231,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
         expect(dependencies.body.data).toEqual([
           { source: "src/a.js", target: "src/b.js" },
           { source: "src/b.js", target: "src/a.js" },
+          { source: "python/main.py", target: "python/helper.py" },
         ]);
         expect(cycles.status).toBe(200);
         expect(cycles.body.data).toEqual([

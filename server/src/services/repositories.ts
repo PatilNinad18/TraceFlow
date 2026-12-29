@@ -7,7 +7,7 @@ import {
 } from "../models/index.js";
 import { metadata, sources } from "./github.js";
 import { analyze } from "../analysis/engine.js";
-import { isResolutionConfig } from "../analysis/resolution-config.js";
+import { isResolutionConfig } from "../analysis/languages.js";
 import { demoFiles, demoEdges, demoCycles } from "./demo.js";
 import { HttpError, NotImplementedError } from "../utils/errors.js";
 import type { AnalysisStage } from "../analysis/types.js";
@@ -133,7 +133,7 @@ async function executeRun({
         422,
         repo.source === "archive"
           ? "Uploaded archive source is unavailable"
-          : "Repository contains no supported JavaScript or TypeScript source files",
+          : "Repository contains no supported source files",
       );
     await File.insertMany(files.map((f) => ({ ...f, analysisId: result.id })));
     result.fileCount = files.length;

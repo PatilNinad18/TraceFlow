@@ -49,7 +49,15 @@ const fileSchema = new Schema({
   path: String,
   size: Number,
   content: String,
-  imports: [{ specifier: String, kind: String, _id: false }],
+  imports: [
+    {
+      specifier: String,
+      kind: String,
+      mode: String,
+      context: String,
+      _id: false,
+    },
+  ],
 });
 fileSchema.index({ analysisId: 1, path: 1 }, { unique: true });
 export const File = mongoose.model("File", fileSchema);

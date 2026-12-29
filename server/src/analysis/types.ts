@@ -6,6 +6,14 @@ export interface SourceFile {
 export interface ImportReference {
   specifier: string;
   kind: "import" | "export";
+  mode?: "python-from" | "rust-mod" | "rust-path";
+  context?: string;
+}
+
+export interface ParsedSource {
+  imports: ImportReference[];
+  javaPackage?: string;
+  javaTypes?: string[];
 }
 export interface Edge {
   source: string;

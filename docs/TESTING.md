@@ -60,3 +60,10 @@ When finished with your disposable test container, stop it with `docker stop tra
 - A fresh run of `npm test` against a disposable loopback MongoDB instance passed all 65 backend tests and all 18 frontend tests, with zero skipped tests. Coverage includes configured import aliases, literal dynamic and CommonJS imports, force-directed graph metrics and highlighting, repository workflows and database isolation.
 - `npm run lint`, `npm run typecheck` and `npm run build` completed successfully for the submission checkout.
 - The real GitHub repository analysis counts reported above remain tied to their recorded commit SHAs. The README screenshots are user-supplied captures of the running application.
+
+## Multi-language verification
+
+- The expanded backend suite passed all 72 tests against disposable loopback MongoDB, including mixed-language graph, impact, cycle, GitHub import and ZIP persistence coverage. No tests were skipped.
+- The frontend suite passed all 27 tests using one test worker. An initial concurrent run encountered two worker startup timeouts. The subsequent run completed without errors.
+- ESLint, TypeScript checks and production builds passed in both workspaces. Vite reported its large-chunk warning for the editor and application bundles.
+- A local mixed Python and JavaScript/TypeScript portfolio checkout was analyzed directly by the engine, producing 59 source files (7 Python), 89 resolved edges (10 Python) and two cycles. The result included `backend/app.py` importing `backend/answer.py` and `backend/answer.py` importing `backend/planning.py`.

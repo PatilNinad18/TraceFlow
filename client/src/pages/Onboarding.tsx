@@ -257,7 +257,8 @@ export function Onboarding({
                 />
                 <small>
                   Tracelyt uses the repository's default branch and supports
-                  public repositories.
+                  public repositories. JavaScript, TypeScript, Python, Java, Go,
+                  Rust and C/C++ source files are inspected.
                 </small>
               </label>
             ) : (
@@ -305,8 +306,9 @@ export function Onboarding({
                   </button>
                 </div>
                 <p>
-                  JavaScript and TypeScript source files are inspected.
-                  Generated output, dependencies and binaries are excluded.
+                  JavaScript, TypeScript, Python, Java, Go, Rust and C/C++
+                  source files are inspected. Generated output, dependencies and
+                  binaries are excluded.
                 </p>
               </>
             )}

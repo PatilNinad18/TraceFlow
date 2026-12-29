@@ -13,12 +13,28 @@ test("reads supported source files and skips generated output", async () => {
       "README.md": "skip",
       "tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["src/*"]}}}',
       ".next/types/generated.ts": "skip",
+      "backend/main.py": "import os",
+      "backend/.venv/lib.py": "skip",
+      "service/go.mod": "module example.com/service",
+      "service/main.go": "package main",
+      "native/main.c": '#include "helper.h"',
+      "native/helper.h": "",
+      "java/Main.java": "class Main {}",
+      "rust/src/main.rs": "fn main() {}",
+      "rust/target/build.rs": "skip",
     }),
   );
   expect(files.map((file) => file.path)).toEqual([
     "src/main.ts",
     "src/helper.ts",
     "tsconfig.json",
+    "backend/main.py",
+    "service/go.mod",
+    "service/main.go",
+    "native/main.c",
+    "native/helper.h",
+    "java/Main.java",
+    "rust/src/main.rs",
   ]);
   expect(files[0].content).toBe('import "./helper.js";');
 });

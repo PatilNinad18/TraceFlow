@@ -2,6 +2,7 @@ import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import TypeScriptWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
+import { fileLanguage } from "./fileLanguage";
 self.MonacoEnvironment = {
   getWorker: (_moduleId, label) =>
     ["typescript", "javascript"].includes(label)
@@ -35,9 +36,7 @@ export default function SourceViewer({
       <Editor
         height="100%"
         theme="tracelyt-obsidian"
-        language={
-          /\.(?:[cm]?ts|tsx)$/i.test(path) ? "typescript" : "javascript"
-        }
+        language={fileLanguage(path).editor}
         value={content}
         options={{
           readOnly: true,

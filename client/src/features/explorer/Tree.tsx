@@ -1,4 +1,5 @@
 import type { SourceFile } from "../../types";
+import { fileLanguage } from "./fileLanguage";
 interface Branch {
   folders: Record<string, Branch>;
   files: SourceFile[];
@@ -37,9 +38,7 @@ export function Tree({
             key={f.path}
             onClick={() => onSelect(f.path)}
           >
-            <span className="filetype">
-              {/\.[cm]?tsx?$/.test(f.path) ? "TS" : "JS"}
-            </span>
+            <span className="filetype">{fileLanguage(f.path).label}</span>
             {f.path.split("/").pop()}
           </button>
         ))}

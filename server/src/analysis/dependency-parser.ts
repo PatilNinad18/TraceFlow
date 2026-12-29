@@ -1,13 +1,15 @@
 import { extname } from "node:path";
 import { createRequire } from "node:module";
 import { parse, type ParserOptions } from "@babel/parser";
-import type { ImportReference, SourceFile } from "./types.js";
+import type { ImportReference, ParsedSource, SourceFile } from "./types.js";
+import { sourceLanguage } from "./languages.js";
+import { parseForeignSource } from "./foreign-parser.js";
 const traverse: typeof import("@babel/traverse").default = createRequire(
   import.meta.url,
 )("@babel/traverse").default;
 
 /** Extract literal imports, re-exports and unshadowed CommonJS requires in source order. */
-export function parseDependencies(file: SourceFile): ImportReference[] {
+function parseJavaScriptDependencies(file: SourceFile): ImportReference[] {
   const extension = extname(file.path).toLowerCase();
   const plugins: NonNullable<ParserOptions["plugins"]> = [];
   if (/^\.(?:[cm]?ts|tsx)$/.test(extension)) plugins.push("typescript");
@@ -48,4 +50,16 @@ export function parseDependencies(file: SourceFile): ImportReference[] {
     },
   });
   return references;
+}
+
+export function parseSource(file: SourceFile): ParsedSource {
+  const language = sourceLanguage(file.path);
+  if (!language) throw new SyntaxError(`Unsupported source file: ${file.path}`);
+  return language === "javascript"
+    ? { imports: parseJavaScriptDependencies(file) }
+    : parseForeignSource(file, language);
+}
+
+export function parseDependencies(file: SourceFile): ImportReference[] {
+  return parseSource(file).imports;
 }

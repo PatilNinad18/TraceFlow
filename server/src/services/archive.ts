@@ -5,7 +5,7 @@ import { env } from "../config/env.js";
 import { ArchiveFile, Repository } from "../models/index.js";
 import type { SourceFile } from "../analysis/types.js";
 import { HttpError } from "../utils/errors.js";
-import { isResolutionConfig } from "../analysis/resolution-config.js";
+import { isResolutionConfig, isSupportedEntry } from "../analysis/languages.js";
 
 export const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 10_000;
@@ -52,10 +52,7 @@ export async function readRepositoryArchive(
       if (
         path.endsWith("/") ||
         path.startsWith("__MACOSX/") ||
-        !(/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) || isResolutionConfig(path)) ||
-        /(^|\/)(node_modules|dist|build|coverage|generated|vendor|\.next|\.git)(\/|$)|\.min\./i.test(
-          path,
-        )
+        !isSupportedEntry(path)
       )
         return;
       const unixMode = (entry.externalFileAttributes >>> 16) & 0o170000;
@@ -121,10 +118,7 @@ export async function readRepositoryArchive(
     zip.close();
   }
   if (!files.some((file) => !isResolutionConfig(file.path)))
-    throw new HttpError(
-      422,
-      "ZIP contains no supported JavaScript or TypeScript source files",
-    );
+    throw new HttpError(422, "ZIP contains no supported source files");
   return files;
 }
 
@@ -134,11 +128,10 @@ export async function importArchive(name: string, buffer: Buffer) {
   const url = `archive:${sha}`;
   const existing = await Repository.findOne({ url });
   if (existing) {
-    // An archive imported by an older version may lack its configuration files.
-    const configs = files.filter((file) => isResolutionConfig(file.path));
-    if (configs.length)
+    // A previous version may have retained only the languages it supported.
+    if (files.length)
       await ArchiveFile.bulkWrite(
-        configs.map((file) => ({
+        files.map((file) => ({
           updateOne: {
             filter: { repositoryId: existing.id, path: file.path },
             update: { $setOnInsert: { ...file, repositoryId: existing.id } },

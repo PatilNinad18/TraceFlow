@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 import { HttpError } from "../utils/errors.js";
 import type { SourceFile } from "../analysis/types.js";
-import { isResolutionConfig } from "../analysis/resolution-config.js";
+import { isResolutionConfig, isSupportedEntry } from "../analysis/languages.js";
 async function request<T>(
   path: string,
   deadline = Date.now() + 15_000,
@@ -86,14 +86,7 @@ export async function sources(
   if (tree.truncated)
     throw new HttpError(422, "Repository tree exceeds GitHub limits");
   const entries = tree.tree.filter(
-    (f) =>
-      f.type === "blob" &&
-      f.mode !== "120000" &&
-      (/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(f.path) ||
-        isResolutionConfig(f.path)) &&
-      !/(^|\/)(node_modules|dist|build|coverage|generated|vendor|\.next|\.git)(\/|$)|\.min\./i.test(
-        f.path,
-      ),
+    (f) => f.type === "blob" && f.mode !== "120000" && isSupportedEntry(f.path),
   );
   const sourceCount = entries.filter((f) => !isResolutionConfig(f.path)).length;
   if (
