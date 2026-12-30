@@ -3,26 +3,26 @@ import { HttpError } from "../utils/errors.js";
 import { getRepository } from "./repositories.js";
 import { demoImpact, demoEdges } from "./demo.js";
 import { analyzeImpact } from "../analysis/impact-analyzer.js";
-export async function getAnalysis(id: string) {
-  const analysis = await Analysis.findById(id);
+export async function getAnalysis(userId: string, id: string) {
+  const analysis = await Analysis.findOne({ _id: id, userId });
   if (!analysis) throw new HttpError(404, "Analysis not found");
   return analysis;
 }
-export async function getFile(id: string, path: string) {
-  await getAnalysis(id);
-  const file = await File.findOne({ analysisId: id, path }).lean();
+export async function getFile(userId: string, id: string, path: string) {
+  await getAnalysis(userId, id);
+  const file = await File.findOne({ userId, analysisId: id, path }).lean();
   if (!file) throw new HttpError(404, "Source file not found");
   return file;
 }
-export async function getImpact(id: string, path: string) {
-  const analysis = await getAnalysis(id);
-  await getFile(id, path);
+export async function getImpact(userId: string, id: string, path: string) {
+  const analysis = await getAnalysis(userId, id);
+  await getFile(userId, id, path);
   if (analysis.status !== "complete")
     throw new HttpError(
       409,
       "Analysis results are unavailable: " + analysis.status,
     );
-  const repo = await getRepository(String(analysis.repositoryId));
+  const repo = await getRepository(userId, String(analysis.repositoryId));
   return repo.demo
     ? demoImpact(path)
     : analyzeImpact(
@@ -30,10 +30,10 @@ export async function getImpact(id: string, path: string) {
         analysis.edges.map((e) => ({ source: e.source!, target: e.target! })),
       );
 }
-export async function getFileDetail(id: string, path: string) {
-  const file = await getFile(id, path);
-  const analysis = await getAnalysis(id);
-  const repo = await getRepository(String(analysis.repositoryId));
+export async function getFileDetail(userId: string, id: string, path: string) {
+  const file = await getFile(userId, id, path);
+  const analysis = await getAnalysis(userId, id);
+  const repo = await getRepository(userId, String(analysis.repositoryId));
   const edges = repo.demo ? demoEdges : analysis.edges;
   return {
     ...file,

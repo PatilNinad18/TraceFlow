@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import request from "supertest";
-import { app } from "../app.js";
+import { account } from "./session-fixture.js";
+import { User, RefreshSession } from "../models/auth.js";
 import {
   Repository,
   Analysis,
@@ -12,11 +12,16 @@ import { storedZip } from "./zip-fixture.js";
 import * as engine from "../analysis/engine.js";
 import { NotImplementedError } from "../utils/errors.js";
 import { connectTestDatabase, closeTestDatabase } from "./test-database.js";
+vi.mock("../services/password-check.js", () => ({ checkPassword: vi.fn() }));
 const uri = process.env.TEST_MONGODB_URI;
 describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
   let dbName: string | undefined;
+  let api: Awaited<ReturnType<typeof account>>["api"];
+  let userId: string;
   beforeAll(async () => {
     dbName = await connectTestDatabase(uri!);
+    await Promise.all([User.init(), RefreshSession.init(), Repository.init()]);
+    ({ api, userId } = await account());
   });
   afterAll(async () => {
     if (dbName) await closeTestDatabase(dbName);
@@ -29,7 +34,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       "python/a.py": "from . import b",
       "python/b.py": "from . import a",
     });
-    const imported = await request(app)
+    const imported = await api
       .post("/api/repositories/archive?name=project.zip")
       .set("Content-Type", "application/zip")
       .send(zip);
@@ -37,23 +42,23 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     expect(imported.body.data.source).toBe("archive");
     const repositoryId = imported.body.data._id;
     expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(5);
-    const started = await request(app).post(
+    const started = await api.post(
       `/api/repositories/${repositoryId}/analyses/start`,
     );
     expect(started.status).toBe(202);
     expect(started.body.data.status).toBe("running");
     const analysisId = started.body.data._id;
-    let status = await request(app).get(`/api/analyses/${analysisId}/status`);
+    let status = await api.get(`/api/analyses/${analysisId}/status`);
     for (let i = 0; i < 200 && status.body.data.status === "running"; i++) {
       await new Promise((resolve) => setTimeout(resolve, 25));
-      status = await request(app).get(`/api/analyses/${analysisId}/status`);
+      status = await api.get(`/api/analyses/${analysisId}/status`);
     }
     expect(status.body.data.status).toBe("complete");
     expect(status.body.data.stage).toBe("complete");
     expect(status.body.data.edgeCount).toBe(4);
     expect(status.body.data.cycleCount).toBe(2);
     expect(await File.countDocuments({ analysisId })).toBe(4);
-    const impact = await request(app)
+    const impact = await api
       .get(`/api/analyses/${analysisId}/impact`)
       .query({ path: "python/a.py" });
     expect(impact.body.data).toMatchObject({
@@ -65,21 +70,21 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       repositoryId,
       path: { $in: ["tsconfig.json", "python/a.py", "python/b.py"] },
     });
-    const restored = await request(app)
+    const restored = await api
       .post("/api/repositories/archive?name=project.zip")
       .set("Content-Type", "application/zip")
       .send(zip);
     expect(restored.body.data._id).toBe(repositoryId);
     expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(5);
-    const repeated = await request(app).post(
+    const repeated = await api.post(
       `/api/repositories/${repositoryId}/analyze`,
     );
     expect(repeated.body.data.status).toBe("complete");
     expect(repeated.body.data.edgeCount).toBe(4);
     expect(await Analysis.countDocuments({ repositoryId })).toBe(2);
-    expect(
-      (await request(app).delete(`/api/repositories/${repositoryId}`)).status,
-    ).toBe(200);
+    expect((await api.delete(`/api/repositories/${repositoryId}`)).status).toBe(
+      200,
+    );
     expect(await ArchiveFile.countDocuments({ repositoryId })).toBe(0);
   }, 20_000);
   test.each(["complete", "incomplete"])(
@@ -204,24 +209,20 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
             })
           : undefined;
       try {
-        const response = await request(app)
+        const response = await api
           .post("/api/repositories")
           .send({ url: `https://github.com/test/example-${status}` });
         expect(response.status).toBe(201);
         const id = response.body.data._id;
-        const analyzed = await request(app).post(
-          "/api/repositories/" + id + "/analyze",
-        );
+        const analyzed = await api.post("/api/repositories/" + id + "/analyze");
         expect(analyzed.status).toBe(201);
         expect(analyzed.body.data.status).toBe(status);
         const analysisId = analyzed.body.data._id;
         expect(await File.countDocuments({ analysisId })).toBe(4);
-        const dependencies = await request(app).get(
+        const dependencies = await api.get(
           `/api/analyses/${analysisId}/dependencies`,
         );
-        const cycles = await request(app).get(
-          `/api/analyses/${analysisId}/cycles`,
-        );
+        const cycles = await api.get(`/api/analyses/${analysisId}/cycles`);
         if (status === "incomplete") {
           expect(dependencies.status).toBe(409);
           expect(cycles.status).toBe(409);
@@ -237,7 +238,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
         expect(cycles.body.data).toEqual([
           { path: ["src/a.js", "src/b.js", "src/a.js"], length: 2 },
         ]);
-        const impact = await request(app)
+        const impact = await api
           .get(`/api/analyses/${analysisId}/impact`)
           .query({ path: "src/a.js" });
         expect(impact.status).toBe(200);
@@ -256,6 +257,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
   );
   test("rejects reanalysis when an imported repository becomes private", async () => {
     const repository = await Repository.create({
+      userId,
       url: "https://github.com/test/private-after-import",
       name: "private-after-import",
       owner: "test",
@@ -265,7 +267,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify({ private: true })));
     try {
-      const result = await request(app).post(
+      const result = await api.post(
         `/api/repositories/${repository.id}/analyze`,
       );
       expect(result.status).toBe(201);
@@ -282,7 +284,7 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
     }
   });
   test("sample, issue CRUD, analysis history and cascade deletion persist", async () => {
-    const demo = await request(app).post("/api/repositories/demo");
+    const demo = await api.post("/api/repositories/demo");
     expect(demo.status).toBe(201);
     const id = demo.body.data._id;
     expect(demo.body.data).toMatchObject({
@@ -293,53 +295,45 @@ describe.skipIf(!uri)("MongoDB-backed API workflows", () => {
       { _id: id },
       { owner: "TraceFlow", name: "traceflow-sample" },
     );
-    const listed = await request(app).get("/api/repositories");
+    const listed = await api.get("/api/repositories");
     expect(
       listed.body.data.find((repo: { _id: string }) => repo._id === id),
     ).toMatchObject({ owner: "Tracelyt", name: "tracelyt-sample" });
-    const detail = await request(app).get(`/api/repositories/${id}`);
+    const detail = await api.get(`/api/repositories/${id}`);
     expect(detail.body.data).toMatchObject({
       owner: "Tracelyt",
       name: "tracelyt-sample",
     });
-    const reloaded = await request(app).post("/api/repositories/demo");
+    const reloaded = await api.post("/api/repositories/demo");
     expect(reloaded.body.data._id).toBe(id);
     expect(await Analysis.countDocuments({ repositoryId: id })).toBe(1);
-    const history = await request(app).get(
-      "/api/repositories/" + id + "/analyses",
-    );
+    const history = await api.get("/api/repositories/" + id + "/analyses");
     const analysisId = history.body.data[0]._id;
     expect(history.body.data[0].status).toBe("complete");
     expect(
       (
-        await request(app)
+        await api
           .get("/api/analyses/" + analysisId + "/impact")
           .query({ path: "src/config.js" })
       ).body.data.maxDepth,
     ).toBe(3);
-    const issue = await request(app)
-      .post("/api/issues")
-      .send({
-        repositoryId: id,
-        title: "Investigate config",
-        priority: "High",
-        description: "Check deployment",
-        files: ["src/config.js"],
-      });
+    const issue = await api.post("/api/issues").send({
+      repositoryId: id,
+      title: "Investigate config",
+      priority: "High",
+      description: "Check deployment",
+      files: ["src/config.js"],
+    });
     expect(issue.status).toBe(201);
     const issueId = issue.body.data._id;
-    const update = await request(app)
+    const update = await api
       .patch("/api/issues/" + issueId)
       .send({ status: "Resolved" });
     expect(update.body.data.priority).toBe("High");
     expect(update.body.data.description).toBe("Check deployment");
-    expect((await request(app).delete("/api/issues/" + issueId)).status).toBe(
-      200,
-    );
+    expect((await api.delete("/api/issues/" + issueId)).status).toBe(200);
     expect(await Issue.findById(issueId)).toBeNull();
-    expect((await request(app).delete("/api/repositories/" + id)).status).toBe(
-      200,
-    );
+    expect((await api.delete("/api/repositories/" + id)).status).toBe(200);
     expect(await Repository.findById(id)).toBeNull();
     expect(await Analysis.countDocuments({ repositoryId: id })).toBe(0);
     expect(await File.countDocuments({ analysisId })).toBe(0);

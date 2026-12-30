@@ -70,7 +70,7 @@ flowchart LR
     Read --> BFS["Reverse BFS impact analysis"]
 ```
 
-The frontend polls persisted analysis status and renders the resulting graph, source-file details and issues. The backend handles repository access, static analysis and data persistence. The application supports local, single-user workflows with asynchronous analysis in the server process.
+The frontend polls persisted analysis status and renders the resulting graph, source-file details and issues. The backend handles repository access, static analysis and data persistence. Each signed-in user has a private workspace. Asynchronous analysis runs in the server process.
 
 ### Backend analysis pipeline
 
@@ -112,21 +112,23 @@ Language-specific references become the same directed file graph. Existing graph
 
 | Model         | Stored data and relationships                                                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Repository`  | Unique URL, source type, name, owner, branch and metadata.                                                                                                        |
+| `User` | Normalized unique email, name, bcrypt password hash and timestamps. |
+| `RefreshSession` | User ID, refresh token digest, expiry and timestamps. MongoDB removes expired sessions using a TTL index. |
+| `Repository`  | URL unique per user, source type, name, owner, branch and metadata.                                                                                                        |
 | `Analysis`    | Repository ID, commit SHA or archive digest, status, progress, counts, directed edges and closed cycle paths. Each analysis retains its own snapshot.             |
-| `File`        | Analysis ID, repository-relative path, size, source content and extracted import references. Unique compound index on analysis ID and path.                       |
-| `ArchiveFile` | Repository ID, path, size and content retained for ZIP reanalysis, including supported resolution configuration. Unique compound index on repository ID and path. |
+| `File`        | Analysis ID, repository-relative path, size, source content and extracted import references. Unique compound index on user ID, analysis ID and path.                       |
+| `ArchiveFile` | Repository ID, path, size and content retained for ZIP reanalysis, including supported resolution configuration. Unique compound index on user ID, repository ID and path. |
 | `Issue`       | Repository ID, title, description, category, priority, status and associated source-file paths.                                                                   |
 
-Source content is stored in separate documents, keeping analysis documents focused on bounded graph results and metadata. Repository deletion removes its analyses, source documents, issues and retained archive files.
+Repositories, analyses, files, archive files and issues are scoped by `userId`. Legacy records without a verified owner are quarantined. Source content is stored in separate documents, keeping analysis documents focused on bounded graph results and metadata. Repository deletion removes its analyses, source documents, issues and retained archive files.
 
 ## Local installation
 
 **Prerequisites**
 
-- Node.js 22 and npm
+- Node.js 22.12 or newer in the Node 22 series, and npm
 - Git
-- MongoDB Atlas, a local MongoDB service, or Docker
+- Internet access for the first local MongoDB binary download, or an existing loopback MongoDB service
 
 ### 1. Clone and install
 
@@ -153,20 +155,25 @@ cp .env.example .env
 | Variable          | Default                               | Purpose                                                  |
 | ----------------- | ------------------------------------- | -------------------------------------------------------- |
 | `PORT`            | `4000`                                | Express API port                                         |
-| `MONGODB_URI`     | `mongodb://127.0.0.1:27017/traceflow` | Application database connection                          |
+| `MONGODB_URI`     | `mongodb://127.0.0.1:27017/traceflow` | Database for server start, diagnostics and migration     |
+| `DEV_MONGODB_URI` | Unset | Optional loopback connection to a dedicated `tracelyt_dev` database |
 | `CLIENT_ORIGIN`   | `http://localhost:5173`               | Allowed frontend origin                                  |
+| `JWT_SECRET` | Required | Server-only signing key, generated with a cryptographically secure random source |
+| `NODE_ENV` | `development` | Set to `production` for HTTPS-only sessions |
 | `GITHUB_TOKEN`    | Empty                                 | Optional GitHub API token for public-repository requests |
 | `MAX_FILES`       | `150`                                 | Maximum source files per analysis                        |
 | `MAX_FILE_BYTES`  | `150000`                              | Maximum bytes per file                                   |
 | `MAX_TOTAL_BYTES` | `5000000`                             | Maximum total source bytes                               |
 
-For a local database managed by Docker, start MongoDB with the following command.
+Generate a random signing key and put the output in the `JWT_SECRET` field of your local `.env` file. Keep the same key across restarts.
 
 ```bash
-docker compose up -d
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
 ```
 
-For MongoDB Atlas or another existing MongoDB service, set `MONGODB_URI` to the appropriate connection string. Keep credentials and GitHub tokens in the local gitignored `.env` file.
+Development uses an isolated MongoDB process on loopback. It persists local accounts and workspaces in the gitignored `.tracelyt-dev/` directory. To use Docker instead, run `docker compose up -d` and set `DEV_MONGODB_URI=mongodb://127.0.0.1:27017/tracelyt_dev`. The development command ignores `MONGODB_URI` and rejects remote development connections.
+
+For a deployed database, see the [migration and deployment guide](docs/DEPLOYMENT.md). The read-only command `npm run db:diagnose -w server` checks the configured `MONGODB_URI` and the legacy repository index. Development diagnostics report known error codes without printing credentials or server addresses.
 
 ### 3. Run Tracelyt
 
@@ -178,6 +185,8 @@ The development command starts Express, waits for the API to report a healthy Mo
 
 - Application — [http://localhost:5173](http://localhost:5173)
 - API health — [http://localhost:4000/api/health](http://localhost:4000/api/health)
+
+Create an account or log in to access the workspace. New passwords must contain **8 to 1,024 characters**. Tracelyt rejects common passwords and checks for known breaches during signup. Existing users can log in with their current passwords. See the [password policy](docs/API.md#password-policy) for details.
 
 Choose **Analyze Repository**, enter a public GitHub URL or select a ZIP archive, and follow analysis progress into the workspace. **Access Workspace** opens existing analyses. **Load sample** creates a clearly labeled demonstration fixture.
 
@@ -202,9 +211,11 @@ All endpoints are available under `/api`. Successful responses use a `data` enve
 | POST, GET          | `/issues`                                            | Create and list issues                 |
 | GET, PATCH, DELETE | `/issues/:id`                                        | Read, update and delete issues         |
 
-See the [complete API reference](docs/API.md) for request fields, pagination, synchronous analysis and deletion endpoints.
+Session endpoints include `/auth/signup`, `/auth/login`, `/auth/me`, `/auth/refresh` and `/auth/logout`. See the [complete API reference](docs/API.md) for request fields, pagination, synchronous analysis and deletion endpoints.
 
 ## Automated testing and verification
+
+The multi-user release passed **80 backend tests and 30 frontend tests** with zero skips using isolated MongoDB. Coverage includes session rotation and revocation, CSRF protection, account isolation, legacy quarantine, protected routes and workspace cache resets. Earlier milestones are recorded below.
 
 | Check                               | Independent review milestone | Submission | Multi-language verification |
 | ----------------------------------- | ---------------------------: | ---------: | --------------------------: |
@@ -265,7 +276,8 @@ Read the full [CODE0_EXPERIENCE.md](CODE0_EXPERIENCE.md).
 - Source analysis is static. Imported source is parsed in memory and never executed.
 - GitHub imports are restricted to public repositories, with URL validation, commit-based retrieval, and visibility rechecks. Generated directories, minified sources, symlinks and unsupported source types are excluded.
 - ZIP imports are bounded, validated and processed in memory. Unsafe paths, duplicate entries and symlinks are rejected or excluded.
-- Express applies Helmet, configured CORS, Zod input validation and a limit of 150 requests per minute. Credentials remain in the backend environment.
+- Express applies Helmet, exact-origin CORS, Zod validation, authentication throttling and a workspace limit of 150 requests per minute per user. Signing keys and database credentials remain on the backend.
+- HttpOnly cookies, rotating refresh sessions, exact-origin checks and a required custom request header protect sign-in and workspace changes. See the [deployment guide](docs/DEPLOYMENT.md).
 - Analysis caps prevent overly large graphs and excessive cycle enumeration.
 
 | Resource          | Limit                                                                      |
@@ -285,7 +297,7 @@ See [architecture](docs/ARCHITECTURE.md) and [implementation decisions](docs/IMP
 - Static dependency reachability indicates potential change impact. Runtime behavior and business impact require additional investigation.
 - Large or densely cyclic repositories can exceed configured limits and receive an explicit failed-analysis diagnostic.
 - Asynchronous analysis runs within a single backend process. A durable job queue and additional graph virtualization would help at larger scale.
-- Tracelyt is designed for local, single-user use. Public multi-user deployment requires authentication, authorization, ownership isolation and additional abuse protection.
+- Authentication rate limits and running job locks are per server process. Keep one backend instance until these controls use shared storage.
 
 ## Repository structure
 

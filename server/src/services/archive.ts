@@ -122,19 +122,25 @@ export async function readRepositoryArchive(
   return files;
 }
 
-export async function importArchive(name: string, buffer: Buffer) {
+export async function importArchive(
+  userId: string,
+  name: string,
+  buffer: Buffer,
+) {
   const files = await readRepositoryArchive(buffer);
   const sha = createHash("sha256").update(buffer).digest("hex");
   const url = `archive:${sha}`;
-  const existing = await Repository.findOne({ url });
+  const existing = await Repository.findOne({ userId, url });
   if (existing) {
     // A previous version may have retained only the languages it supported.
     if (files.length)
       await ArchiveFile.bulkWrite(
         files.map((file) => ({
           updateOne: {
-            filter: { repositoryId: existing.id, path: file.path },
-            update: { $setOnInsert: { ...file, repositoryId: existing.id } },
+            filter: { userId, repositoryId: existing.id, path: file.path },
+            update: {
+              $setOnInsert: { ...file, userId, repositoryId: existing.id },
+            },
             upsert: true,
           },
         })),
@@ -142,6 +148,7 @@ export async function importArchive(name: string, buffer: Buffer) {
     return existing;
   }
   const repo = new Repository({
+    userId,
     url,
     source: "archive",
     name: name.replace(/\.zip$/i, ""),
@@ -151,13 +158,13 @@ export async function importArchive(name: string, buffer: Buffer) {
   });
   try {
     await ArchiveFile.insertMany(
-      files.map((file) => ({ ...file, repositoryId: repo.id })),
+      files.map((file) => ({ ...file, userId, repositoryId: repo.id })),
     );
     return await repo.save();
   } catch (error) {
-    await ArchiveFile.deleteMany({ repositoryId: repo.id });
+    await ArchiveFile.deleteMany({ userId, repositoryId: repo.id });
     if (error instanceof Error && "code" in error && error.code === 11000) {
-      const duplicate = await Repository.findOne({ url });
+      const duplicate = await Repository.findOne({ userId, url });
       if (duplicate) return duplicate;
     }
     throw error;

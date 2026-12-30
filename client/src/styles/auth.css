@@ -1,0 +1,141 @@
+.auth-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.auth-shell {
+  width: min(100%, 420px);
+}
+.auth-home,
+.auth-switch button,
+.auth-password button {
+  box-shadow: none;
+  background: transparent;
+  border: 0;
+  color: var(--accent-light);
+}
+.auth-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.auth-card {
+  display: grid;
+  gap: 18px;
+  padding: clamp(20px, 5vw, 32px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--raised);
+}
+.auth-card h1 {
+  font-size: 24px;
+  letter-spacing: -0.035em;
+  margin: 6px 0 0;
+}
+.auth-card label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.auth-card input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.auth-card small {
+  margin-top: -12px;
+  color: var(--secondary);
+}
+.auth-password {
+  position: relative;
+}
+.auth-password input {
+  padding-right: 48px;
+}
+.auth-password button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+}
+.auth-card [role="alert"] {
+  color: #efa39b;
+  margin: 0;
+}
+.auth-card .primary {
+  min-height: 44px;
+}
+.auth-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.auth-switch button {
+  font-weight: 600;
+}
+.account-menu {
+  position: relative;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: auto;
+}
+.app .sidebar-bottom + .account-menu {
+  margin-top: 0;
+}
+.account-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--accent-light);
+  font-size: 12px;
+  padding: 8px 4px;
+}
+.account-menu summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.account-menu .account-popover {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 20;
+  width: min(228px, calc(100vw - 40px));
+  padding: 14px;
+  border: 1px solid var(--border);
+  box-shadow: var(--raised);
+  background: var(--surface-secondary);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+}
+.account-popover p {
+  margin: 6px 0 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.account-menu button {
+  width: 100%;
+}
+.collapsed .account-menu summary {
+  justify-content: center;
+}
+@media (max-width: 1000px) {
+  .app .sidebar-bottom + .account-menu {
+    margin-top: auto;
+  }
+  .account-menu summary {
+    justify-content: center;
+  }
+  .account-menu summary .sidebar-text {
+    display: none;
+  }
+}

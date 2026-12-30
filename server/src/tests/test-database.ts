@@ -12,14 +12,19 @@ export function assertTestDatabaseUri(uri: string) {
   }
 }
 
-export async function connectTestDatabase(uri: string) {
+export async function connectTestDatabase(uri: string, initializeModels = true) {
   assertTestDatabaseUri(uri);
   if (mongoose.connection.readyState !== 0)
     throw new Error(
       "Test database requires a new, disconnected Mongoose connection",
     );
   const dbName = `traceflow_test_${randomUUID().replaceAll("-", "")}`;
-  await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 5000 });
+  await mongoose.connect(uri, {
+    dbName,
+    serverSelectionTimeoutMS: 5000,
+    autoCreate: initializeModels,
+    autoIndex: initializeModels,
+  });
   if (mongoose.connection.name !== dbName) {
     await mongoose.disconnect();
     throw new Error("Unexpected test database name");

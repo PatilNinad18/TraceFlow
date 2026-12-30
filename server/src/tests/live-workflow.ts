@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import request from "supertest";
-import { app } from "../app.js";
+import { account } from "./session-fixture.js";
 import { githubUrl } from "../validators/repository.js";
 import { connectTestDatabase, closeTestDatabase } from "./test-database.js";
 import type { Cycle, Edge, Impact } from "../analysis/types.js";
@@ -13,8 +12,8 @@ async function verify() {
       "Set TEST_MONGODB_URI to a dedicated local MongoDB instance",
     );
   const dbName = await connectTestDatabase(uri);
-  const api = request(app);
   try {
+    const { api } = await account();
     const imported = await api.post("/api/repositories").send({ url });
     assert.equal(imported.status, 201, imported.body.error?.message);
     const repoId = imported.body.data._id;

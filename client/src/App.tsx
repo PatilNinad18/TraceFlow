@@ -6,7 +6,11 @@ import {
   lazy,
   Suspense,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  useQueryClient,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   GitBranch,
   History,
@@ -20,8 +24,9 @@ import {
 } from "lucide-react";
 import { Sidebar } from "./layouts/Sidebar";
 import { useWorkspace } from "./hooks/useWorkspace";
-import { api } from "./api/http";
-import type { Repository, Analysis, Edge, SourceFile } from "./types";
+import { api, ApiError, resetRequests, sessionVersion } from "./api/http";
+import { Auth } from "./pages/Auth";
+import type { Repository, Analysis, Edge, SourceFile, User } from "./types";
 import { Status } from "./components/Status";
 import { Graph } from "./features/graph/Graph";
 import { ArchitectureGraph } from "./features/graph/ArchitectureGraph";
@@ -31,18 +36,36 @@ import { Issues } from "./features/issues/Issues";
 import { Landing } from "./pages/Landing";
 import { Onboarding } from "./pages/Onboarding";
 const SourceViewer = lazy(() => import("./features/explorer/SourceViewer"));
-type View = "landing" | "analyze" | "workspace";
+type View = "landing" | "analyze" | "workspace" | "login" | "signup";
 const emptyFiles: SourceFile[] = [];
 const emptyEdges: Edge[] = [];
 const viewFromHash = (): View =>
-  window.location.hash === "#workspace"
-    ? "workspace"
-    : window.location.hash === "#analyze"
-      ? "analyze"
-      : "landing";
+  window.location.hash === "#login"
+    ? "login"
+    : window.location.hash === "#signup"
+      ? "signup"
+      : window.location.hash === "#workspace"
+        ? "workspace"
+        : window.location.hash === "#analyze"
+          ? "analyze"
+          : "landing";
 
 export default function App() {
   const [view, setView] = useState<View>(viewFromHash);
+  const [user, setUser] = useState<User | null>();
+  const [error, setError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [destination, setDestination] = useState<"workspace" | "analyze">(
+    "workspace",
+  );
+  const [cache, setCache] = useState(() => new QueryClient());
+  const [channel, setChannel] = useState<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const sessionChannel = new BroadcastChannel("tracelyt-session");
+    setChannel(sessionChannel);
+    return () => sessionChannel.close();
+  }, []);
   const [opened, setOpened] = useState<{
     repository: string;
     snapshot: string;
@@ -58,6 +81,72 @@ export default function App() {
     setView(next);
     window.scrollTo(0, 0);
   }, []);
+  const clearWorkspace = useCallback(() => {
+    resetRequests();
+    cache.clear();
+    setCache(new QueryClient());
+    setOpened(null);
+    setReanalyzeRepo(null);
+    setError("");
+    setUser(undefined);
+  }, [cache]);
+  useEffect(() => {
+    const expired = () => {
+      clearWorkspace();
+      setUser(null);
+    };
+    const changed = () => clearWorkspace();
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) clearWorkspace();
+    };
+    window.addEventListener("pageshow", restorePage);
+    window.addEventListener("tracelyt:expired", expired);
+    channel?.addEventListener("message", changed);
+    return () => {
+      window.removeEventListener("tracelyt:expired", expired);
+      window.removeEventListener("pageshow", restorePage);
+      channel?.removeEventListener("message", changed);
+    };
+  }, [clearWorkspace, channel]);
+  useEffect(() => {
+    if (view === "landing" || user !== undefined || loggingOut || error) return;
+    let active = true;
+    const version = sessionVersion();
+    api<User>("/auth/me")
+      .then((profile) => {
+        if (active && version === sessionVersion()) setUser(profile);
+      })
+      .catch((reason) => {
+        if (!active || version !== sessionVersion()) return;
+        if (reason instanceof ApiError && reason.status === 401) setUser(null);
+        else setError("Unable to verify your session. Please try again.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, view, loggingOut, error]);
+  useEffect(() => {
+    if (user === null && (view === "analyze" || view === "workspace")) {
+      setDestination(view);
+      navigate("login");
+    }
+    if (user && (view === "login" || view === "signup")) navigate(destination);
+  }, [user, view, destination, navigate]);
+  async function logout() {
+    clearWorkspace();
+    setLoggingOut(true);
+    try {
+      await api("/auth/logout", "POST");
+      setUser(null);
+      channel?.postMessage("logout");
+      setDestination("workspace");
+      navigate("login");
+    } catch {
+      setError("Sign out could not be confirmed. Please retry.");
+      return;
+    }
+    setLoggingOut(false);
+  }
   const onComplete = useCallback(
     (repo: Repository, analysis: Analysis) => {
       setOpened({ repository: repo._id, snapshot: analysis._id });
@@ -70,31 +159,76 @@ export default function App() {
     setReanalyzeRepo(null);
     navigate("analyze");
   };
-  if (view === "analyze")
+  if (view === "landing")
     return (
-      <Onboarding
-        initialRepository={reanalyzeRepo}
-        onHome={() => navigate("landing")}
-        onWorkspace={() => navigate("workspace")}
-        onComplete={onComplete}
-      />
+      <Landing onAnalyze={connect} onWorkspace={() => navigate("workspace")} />
     );
-  if (view === "workspace")
+  if (user === undefined || loggingOut)
     return (
-      <Workspace
-        initialRepository={opened?.repository}
-        initialSnapshot={opened?.snapshot}
+      <main className="auth-page">
+        <section className="auth-card" role="status">
+          {error ? (
+            <>
+              <p role="alert">{error}</p>
+              <button
+                className="primary"
+                onClick={() => (loggingOut ? void logout() : setError(""))}
+              >
+                Retry
+              </button>
+            </>
+          ) : loggingOut ? (
+            "Signing out…"
+          ) : (
+            "Checking your session…"
+          )}
+        </section>
+      </main>
+    );
+  if (!user)
+    return (
+      <Auth
+        key={view}
+        signup={view === "signup"}
         onHome={() => navigate("landing")}
-        onAnalyze={connect}
-        onReanalyze={(repo) => {
-          setReanalyzeRepo(repo);
-          navigate("analyze");
+        onSwitch={() => navigate(view === "signup" ? "login" : "signup")}
+        onSuccess={(profile) => {
+          clearWorkspace();
+          setUser(profile);
+          channel?.postMessage("login");
+          navigate(destination);
         }}
       />
     );
-  return (
-    <Landing onAnalyze={connect} onWorkspace={() => navigate("workspace")} />
-  );
+  if (view === "analyze")
+    return (
+      <QueryClientProvider client={cache} key={user._id}>
+        <Onboarding
+          initialRepository={reanalyzeRepo}
+          onHome={() => navigate("landing")}
+          onWorkspace={() => navigate("workspace")}
+          onComplete={onComplete}
+        />
+      </QueryClientProvider>
+    );
+  if (view === "workspace")
+    return (
+      <QueryClientProvider client={cache} key={user._id}>
+        <Workspace
+          user={user}
+          onLogout={logout}
+          initialRepository={opened?.repository}
+          initialSnapshot={opened?.snapshot}
+          onHome={() => navigate("landing")}
+          onAnalyze={connect}
+          onReanalyze={(repo) => {
+            setReanalyzeRepo(repo);
+            navigate("analyze");
+          }}
+        />
+      </QueryClientProvider>
+    );
+  return null;
 }
 
 export function Workspace({
@@ -103,7 +237,11 @@ export function Workspace({
   onHome = () => undefined,
   onAnalyze = () => undefined,
   onReanalyze,
+  user,
+  onLogout,
 }: {
+  user?: User;
+  onLogout?: () => void;
   initialRepository?: string;
   initialSnapshot?: string;
   onHome?: () => void;
@@ -296,6 +434,8 @@ export function Workspace({
   return (
     <div className={"app " + (collapsed ? "collapsed" : "")}>
       <Sidebar
+        user={user}
+        onLogout={onLogout}
         tab={tab}
         collapsed={collapsed}
         onToggle={() => setCollapsed(!collapsed)}

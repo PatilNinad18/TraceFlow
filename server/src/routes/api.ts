@@ -1,4 +1,6 @@
-import { Router, raw } from "express";
+import { Router, raw, json } from "express";
+import rateLimit from "express-rate-limit";
+import { auth, protect, secureRequests } from "./auth.js";
 import { MAX_ARCHIVE_BYTES } from "../services/archive.js";
 import {
   health,
@@ -27,6 +29,17 @@ import {
 } from "../controllers/api.js";
 export const api = Router();
 api.get("/health", health);
+api.use(secureRequests, json({ limit: "64kb" }));
+api.use("/auth", auth);
+api.use(
+  protect,
+  rateLimit({
+    windowMs: 60000,
+    limit: 150,
+    keyGenerator: (_req, res) => res.locals.userId,
+    message: { error: { message: "API request limit reached" } },
+  }),
+);
 api.get("/dashboard", dashboard);
 api.post("/repositories/demo", createDemoRepository);
 api.post("/repositories", createRepository);

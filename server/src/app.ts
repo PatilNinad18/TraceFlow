@@ -1,21 +1,19 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
-import rateLimit from "express-rate-limit";
 import { api } from "./routes/api.js";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/http.js";
 import { HttpError } from "./utils/errors.js";
 export const app = express();
+if (env.NODE_ENV === "production") app.set("trust proxy", 1);
 app.use(
   helmet(),
-  cors({ origin: env.CLIENT_ORIGIN }),
-  rateLimit({
-    windowMs: 60000,
-    limit: 150,
-    message: { error: { message: "API request limit reached" } },
+  cors({
+    origin: env.CLIENT_ORIGIN,
+    credentials: true,
+    allowedHeaders: ["Content-Type", "X-Tracelyt-Request"],
   }),
-  express.json({ limit: "64kb" }),
 );
 app.use("/api", api);
 app.use((_req, _res, next) => next(new HttpError(404, "Route not found")));

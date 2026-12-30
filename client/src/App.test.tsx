@@ -14,6 +14,8 @@ import type { ReactNode } from "react";
 import type { Analysis, Issue } from "./types";
 import type { ForceLink, ForceNode } from "./features/graph/forceGraphData";
 import App, { Workspace } from "./App";
+import { Auth } from "./pages/Auth";
+import { api, resetRequests } from "./api/http";
 
 // Keep the real Graph component and inspect the directed nodes and edges it
 // supplies to React Flow without requiring a browser layout engine.
@@ -182,6 +184,12 @@ function setup({ graphError = false, landing = false } = {}) {
         new Response(JSON.stringify({ data }), {
           headers: { "Content-Type": "application/json" },
         });
+      if (path === "/api/auth/me")
+        return respond({
+          _id: "profile",
+          name: "Test",
+          email: "test@example.test",
+        });
       if (path === "/api/repositories")
         return respond(
           init?.method === "POST" ? repositories[0] : repositories,
@@ -296,8 +304,191 @@ function setup({ graphError = false, landing = false } = {}) {
 
 afterEach(() => {
   cleanup();
+  resetRequests();
+  window.location.hash = "";
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+function authResponse(data: unknown, status = 200) {
+  return new Response(
+    JSON.stringify(
+      status === 401
+        ? { error: { message: "Invalid email or password" } }
+        : { data },
+    ),
+    { status },
+  );
+}
+
+test("protects direct workspace navigation, validates signup and opens an empty dashboard", async () => {
+  window.location.hash = "#workspace";
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/auth/signup")
+      return authResponse(
+        { _id: "new", name: "New User", email: "new@example.test" },
+        201,
+      );
+    if (path === "/api/repositories") return authResponse([]);
+    if (path === "/api/dashboard")
+      return authResponse({
+        repositories: 0,
+        files: 0,
+        dependencies: 0,
+        cycles: 0,
+        openIssues: 0,
+        recent: [],
+        repos: [],
+      });
+    return authResponse(null, 401);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  await screen.findByRole("heading", { name: "Sign in to Tracelyt" });
+  expect(window.location.hash).toBe("#login");
+  expect(
+    fetchMock.mock.calls.some(([path]) => path === "/api/repositories"),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "New User" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "NEW@example.test" },
+  });
+  const password = screen.getByLabelText("Password");
+  expect(password.getAttribute("minlength")).toBe("8");
+  expect(screen.getByText(/Use 8 to 1,024 characters/)).toBeTruthy();
+  fireEvent.change(password, { target: { value: "seven!!" } });
+  const confirm = screen.getByLabelText("Confirm password");
+  fireEvent.change(confirm, { target: { value: "seven!!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Use at least 8 characters.",
+  );
+  fireEvent.change(password, { target: { value: "R3d!Fox9" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+  expect(password.getAttribute("type")).toBe("text");
+  fireEvent.change(confirm, { target: { value: "different" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Passwords must match",
+  );
+  fireEvent.change(confirm, { target: { value: "R3d!Fox9" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  await screen.findByText("Start exploring a codebase");
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/auth/signup",
+    expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      headers: expect.objectContaining({ "X-Tracelyt-Request": "1" }),
+    }),
+  );
+});
+
+test("signup accepts long passwords and displays the server's password safety feedback", async () => {
+  const message =
+    "This password appeared in a data breach. Choose a different password.";
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ error: { message } }), { status: 400 }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <Auth signup onSuccess={vi.fn()} onSwitch={vi.fn()} onHome={vi.fn()} />,
+  );
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "Tester" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "user@example.test" },
+  });
+  const submit = (value: string) => {
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), {
+      target: { value },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  };
+  submit("é".repeat(1025));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Use at most 1,024 characters.",
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+  submit("é".repeat(1023) + "a");
+  await screen.findByText(message);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("restores a profile, clears the workspace on logout and loads the next account independently", async () => {
+  window.location.hash = "#workspace";
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  let first = true;
+  const profile = { _id: "one", name: "First", email: "first@example.test" };
+  const next = { _id: "two", name: "Second", email: "second@example.test" };
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/auth/me") return authResponse(profile);
+    if (path === "/api/auth/logout") return authResponse({ loggedOut: true });
+    if (path === "/api/auth/login") {
+      first = false;
+      return authResponse(next);
+    }
+    const repos = first
+      ? [{ _id: "private", name: "secret", owner: "first", url: "demo:test" }]
+      : [];
+    if (path === "/api/repositories") return authResponse(repos);
+    if (path === "/api/dashboard")
+      return authResponse({
+        repositories: repos.length,
+        files: 0,
+        dependencies: 0,
+        cycles: 0,
+        openIssues: 0,
+        recent: [],
+        repos,
+      });
+    return authResponse([]);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<App />);
+  await screen.findByText("first/secret", { selector: "strong" });
+  fireEvent.click(screen.getByLabelText("Account menu"));
+  expect(screen.getByText(profile.email)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await screen.findByRole("heading", { name: "Sign in to Tracelyt" });
+  expect(screen.queryByText("first/secret")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: next.email },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "test password" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+  await screen.findByText("Start exploring a codebase");
+  expect(screen.queryByText("first/secret")).toBeNull();
+  expect(screen.getByLabelText("Account menu").textContent).toBe("Second");
+});
+
+test("concurrent requests share a single refresh and retry once", async () => {
+  let renewed = false;
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/auth/refresh") {
+      renewed = true;
+      return authResponse({ refreshed: true });
+    }
+    return renewed ? authResponse(path) : authResponse(null, 401);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await Promise.all([api("/dashboard"), api("/repositories")])).toEqual([
+    "/api/dashboard",
+    "/api/repositories",
+  ]);
+  expect(
+    fetchMock.mock.calls.filter(([path]) => path === "/api/auth/refresh"),
+  ).toHaveLength(1);
 });
 
 test("landing opens real repository submission and follows analysis status into the selected workspace", async () => {

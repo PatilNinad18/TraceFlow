@@ -13,20 +13,26 @@ import { HttpError, NotImplementedError } from "../utils/errors.js";
 import type { AnalysisStage } from "../analysis/types.js";
 const activeRuns = new Set<string>();
 const demoBrand = { name: "tracelyt-sample", owner: "Tracelyt" };
-export async function getRepository(id: string) {
-  const repo = await Repository.findById(id);
+export async function getRepository(userId: string, id: string) {
+  const repo = await Repository.findOne({ _id: id, userId });
   if (!repo) throw new HttpError(404, "Repository not found");
+  repo.$where = { userId: repo.userId };
   if (repo.demo) repo.set(demoBrand);
   return repo;
 }
-export async function importRepository(url: string) {
-  const existing = await Repository.findOne({ url });
+export async function importRepository(userId: string, url: string) {
+  const existing = await Repository.findOne({ userId, url });
   if (existing) return existing;
-  return Repository.create(await metadata(url));
+  const info = await metadata(url);
+  return Repository.findOneAndUpdate(
+    { userId, url },
+    { $setOnInsert: { ...info, userId } },
+    { upsert: true, returnDocument: "after" },
+  );
 }
-export async function createDemo() {
+export async function createDemo(userId: string) {
   const repo = await Repository.findOneAndUpdate(
-    { url: "demo:traceflow" },
+    { userId, url: "demo:traceflow" },
     {
       url: "demo:traceflow",
       ...demoBrand,
@@ -36,22 +42,23 @@ export async function createDemo() {
     },
     { upsert: true, returnDocument: "after" },
   );
-  if (!(await Analysis.exists({ repositoryId: repo.id })))
-    await runAnalysis(repo.id);
+  if (!(await Analysis.exists({ userId, repositoryId: repo.id })))
+    await runAnalysis(userId, repo.id);
   return repo;
 }
-async function createRun(id: string) {
+async function createRun(userId: string, id: string) {
   id = id.toLowerCase();
-  if (activeRuns.has(id))
+  const repo = await getRepository(userId, id);
+  const key = userId + ":" + id;
+  if (activeRuns.has(key))
     throw new HttpError(
       409,
       "An analysis is already running for this repository",
     );
-  activeRuns.add(id);
+  activeRuns.add(key);
   try {
-    const repo = await getRepository(id);
     await Analysis.updateMany(
-      { repositoryId: id, status: "running" },
+      { userId, repositoryId: id, status: "running" },
       {
         $set: {
           status: "failed",
@@ -60,13 +67,15 @@ async function createRun(id: string) {
       },
     );
     const result = await Analysis.create({
+      userId,
       repositoryId: id,
       status: "running",
       stage: "fetching",
     });
-    return { repo, result };
+    result.$where = { userId: result.userId };
+    return { repo, result, userId, key };
   } catch (error) {
-    activeRuns.delete(id);
+    activeRuns.delete(key);
     throw error;
   }
 }
@@ -74,6 +83,8 @@ async function createRun(id: string) {
 async function executeRun({
   repo,
   result,
+  userId,
+  key,
 }: Awaited<ReturnType<typeof createRun>>) {
   const stage = async (value: AnalysisStage) => {
     result.stage = value;
@@ -99,7 +110,7 @@ async function executeRun({
         ? {
             sha: repo.url.slice("archive:".length),
             files: (
-              await ArchiveFile.find({ repositoryId: repo.id })
+              await ArchiveFile.find({ userId, repositoryId: repo.id })
                 .select("path size content -_id")
                 .lean()
             ).map((file) => ({
@@ -135,7 +146,9 @@ async function executeRun({
           ? "Uploaded archive source is unavailable"
           : "Repository contains no supported source files",
       );
-    await File.insertMany(files.map((f) => ({ ...f, analysisId: result.id })));
+    await File.insertMany(
+      files.map((f) => ({ ...f, userId, analysisId: result.id })),
+    );
     result.fileCount = files.length;
     const graph = repo.demo
       ? { edges: demoEdges, cycles: demoCycles, imports: {} }
@@ -148,7 +161,10 @@ async function executeRun({
       );
     }
     for (const [path, imports] of Object.entries(graph.imports))
-      await File.updateOne({ analysisId: result.id, path }, { imports });
+      await File.updateOne(
+        { userId, analysisId: result.id, path },
+        { imports },
+      );
     result.set({
       edges: graph.edges,
       cycles: graph.cycles,
@@ -168,51 +184,59 @@ async function executeRun({
   try {
     return await result.save();
   } finally {
-    activeRuns.delete(repo.id);
+    activeRuns.delete(key);
   }
 }
 
-export async function runAnalysis(id: string) {
-  return executeRun(await createRun(id));
+export async function runAnalysis(userId: string, id: string) {
+  return executeRun(await createRun(userId, id));
 }
 
 /** Start a snapshot and let clients follow its persisted stage through the status endpoint. */
-export async function startAnalysis(id: string) {
-  const run = await createRun(id);
+export async function startAnalysis(userId: string, id: string) {
+  const run = await createRun(userId, id);
   const snapshot = run.result.toObject();
   void executeRun(run).catch(() =>
     console.error("Unable to persist analysis result", run.result.id),
   );
   return snapshot;
 }
-export async function deleteRepository(id: string) {
+export async function deleteRepository(userId: string, id: string) {
   id = id.toLowerCase();
-  if (activeRuns.has(id))
+  const repo = await getRepository(userId, id);
+  const key = userId + ":" + id;
+  if (activeRuns.has(key))
     throw new HttpError(
       409,
       "Wait for the running analysis before deleting this repository",
     );
-  activeRuns.add(id);
+  activeRuns.add(key);
   try {
-    const repo = await getRepository(id);
-    const analyses = await Analysis.find({ repositoryId: id }).select("_id");
-    await File.deleteMany({ analysisId: { $in: analyses.map((a) => a._id) } });
-    await Analysis.deleteMany({ repositoryId: id });
-    await Issue.deleteMany({ repositoryId: id });
+    const analyses = await Analysis.find({ userId, repositoryId: id }).select(
+      "_id",
+    );
+    await File.deleteMany({
+      userId,
+      analysisId: { $in: analyses.map((a) => a._id) },
+    });
+    await Analysis.deleteMany({ userId, repositoryId: id });
+    await Issue.deleteMany({ userId, repositoryId: id });
     if (repo.source === "archive")
-      await ArchiveFile.deleteMany({ repositoryId: id });
-    await Repository.deleteOne({ _id: id });
+      await ArchiveFile.deleteMany({ userId, repositoryId: id });
+    await Repository.deleteOne({ _id: id, userId });
   } finally {
-    activeRuns.delete(id);
+    activeRuns.delete(key);
   }
 }
-export async function listRepositories() {
-  const repos = await Repository.find().sort({ updatedAt: -1 }).lean();
+export async function listRepositories(userId: string) {
+  const repos = await Repository.find({ userId })
+    .sort({ updatedAt: -1 })
+    .lean();
   return Promise.all(
     repos.map(async (repo) => ({
       ...repo,
       ...(repo.demo ? demoBrand : {}),
-      latest: await Analysis.findOne({ repositoryId: repo._id })
+      latest: await Analysis.findOne({ userId, repositoryId: repo._id })
         .sort({ createdAt: -1 })
         .select("-edges -cycles")
         .lean(),

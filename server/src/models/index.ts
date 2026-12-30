@@ -1,25 +1,39 @@
 import mongoose, { Schema } from "mongoose";
 import { analysisStages } from "../analysis/types.js";
 const options = { timestamps: true };
-export const Repository = mongoose.model(
-  "Repository",
-  new Schema(
-    {
-      url: { type: String, unique: true, required: true },
-      name: String,
-      owner: String,
-      description: String,
-      branch: String,
-      demo: { type: Boolean, default: false },
-      source: { type: String, enum: ["github", "archive"], default: "github" },
-    },
-    options,
-  ),
+const userId = {
+  type: Schema.Types.ObjectId,
+  required: true,
+  ref: "User",
+  immutable: true,
+};
+const repositorySchema = new Schema(
+  {
+    userId,
+    url: { type: String, required: true },
+    name: String,
+    owner: String,
+    description: String,
+    branch: String,
+    demo: { type: Boolean, default: false },
+    source: { type: String, enum: ["github", "archive"], default: "github" },
+  },
+  options,
 );
+repositorySchema.index(
+  { userId: 1, url: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { userId: { $type: "objectId" } },
+  },
+);
+repositorySchema.index({ userId: 1, updatedAt: -1 });
+export const Repository = mongoose.model("Repository", repositorySchema);
 export const Analysis = mongoose.model(
   "Analysis",
   new Schema(
     {
+      userId,
       repositoryId: {
         type: Schema.Types.ObjectId,
         required: true,
@@ -44,7 +58,10 @@ export const Analysis = mongoose.model(
     options,
   ),
 );
+Analysis.schema.index({ userId: 1, repositoryId: 1, createdAt: -1 });
+Analysis.schema.index({ userId: 1, createdAt: -1 });
 const fileSchema = new Schema({
+  userId,
   analysisId: { type: Schema.Types.ObjectId, required: true, index: true },
   path: String,
   size: Number,
@@ -59,20 +76,25 @@ const fileSchema = new Schema({
     },
   ],
 });
-fileSchema.index({ analysisId: 1, path: 1 }, { unique: true });
+fileSchema.index({ userId: 1, analysisId: 1, path: 1 }, { unique: true });
 export const File = mongoose.model("File", fileSchema);
 const archiveFileSchema = new Schema({
+  userId,
   repositoryId: { type: Schema.Types.ObjectId, required: true, index: true },
   path: { type: String, required: true },
   size: { type: Number, required: true },
   content: { type: String, default: "" },
 });
-archiveFileSchema.index({ repositoryId: 1, path: 1 }, { unique: true });
+archiveFileSchema.index(
+  { userId: 1, repositoryId: 1, path: 1 },
+  { unique: true },
+);
 export const ArchiveFile = mongoose.model("ArchiveFile", archiveFileSchema);
 export const Issue = mongoose.model(
   "Issue",
   new Schema(
     {
+      userId,
       repositoryId: {
         type: Schema.Types.ObjectId,
         required: true,
@@ -92,3 +114,5 @@ export const Issue = mongoose.model(
     options,
   ),
 );
+Issue.schema.index({ userId: 1, repositoryId: 1, updatedAt: -1 });
+Issue.schema.index({ userId: 1, status: 1 });

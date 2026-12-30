@@ -33,7 +33,7 @@ async function request<T>(
   if (response.status === 403)
     throw new HttpError(403, "GitHub denied access to this resource");
   if (response.status === 401)
-    throw new HttpError(401, "GitHub rejected the configured token");
+    throw new HttpError(502, "GitHub rejected the configured token");
   if (response.status === 404)
     throw new HttpError(404, "GitHub repository or resource unavailable");
   if (!response.ok)

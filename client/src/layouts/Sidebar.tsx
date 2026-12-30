@@ -11,9 +11,12 @@ import {
   PanelLeftOpen,
   Home,
   Plus,
+  UserRound,
+  ChevronDown,
+  LogOut,
 } from "lucide-react";
 import { Brand } from "../components/Brand";
-import type { Repository } from "../types";
+import type { Repository, User } from "../types";
 const tabs = [
   ["Overview", LayoutDashboard],
   ["Repositories", GitBranch],
@@ -34,7 +37,11 @@ export function Sidebar({
   onChooseRepository,
   onHome,
   onAnalyze,
+  user,
+  onLogout,
 }: {
+  user?: User;
+  onLogout?: () => void;
   tab: string;
   collapsed: boolean;
   onToggle: () => void;
@@ -102,8 +109,27 @@ export function Sidebar({
             Product home
           </span>
         </button>
-        {!collapsed && <small className="sidebar-text">LOCAL WORKSPACE</small>}
       </div>
+      {user && (
+        <details className="account-menu">
+          <summary aria-label="Account menu" title={user.name}>
+            <UserRound size={17} />
+            {!collapsed && (
+              <>
+                <span className="sidebar-text">{user.name}</span>
+                <ChevronDown className="sidebar-text" size={14} />
+              </>
+            )}
+          </summary>
+          <div className="account-popover">
+            <strong>{user.name}</strong>
+            <p>{user.email}</p>
+            <button onClick={onLogout}>
+              <LogOut size={16} /> Log out
+            </button>
+          </div>
+        </details>
+      )}
     </aside>
   );
 }

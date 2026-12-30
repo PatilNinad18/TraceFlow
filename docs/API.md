@@ -2,6 +2,28 @@
 
 Base /api. Success responses use {data}; errors use {error:{message}}. IDs are MongoDB ObjectIds. Pagination uses page and limit.
 
+Only health and authentication entry points are public. All workspace requests require the access cookie. State-changing requests, including auth and ZIP uploads, require the exact `CLIENT_ORIGIN` in `Origin` and `X-Tracelyt-Request: 1`. Use same-origin `/api` requests. Browser sessions are stored in HttpOnly cookies. Responses use `private, no-store`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /auth/signup | Send name, email, password and confirmPassword. Returns the profile and sets session cookies (201). |
+| POST | /auth/login | Send email and password. Returns the profile and sets session cookies (200). |
+| GET | /auth/me | Current profile with _id, name and email. |
+| POST | /auth/refresh | Rotate the refresh cookie and issue a new access cookie. |
+| POST | /auth/logout | Revoke the session and clear both cookies. |
+
+Invalid credentials return 401. Duplicate registration returns 409. Missing or mismatched CSRF headers return 403. Workspace lookup of another user's resource returns 404. Ownership comes exclusively from the verified session. Client-supplied user IDs have no authority.
+
+### Password policy
+
+Signup accepts 8 to 1,024 Unicode code points. Passwords are case-sensitive and spaces count. Confirmation must match exactly. Short, oversized, common and compromised passwords return 400.
+
+The server screens common choices locally, then uses the [Pwned Passwords range API](https://haveibeenpwned.com/API/v3#PwnedPasswords). It sends the first five hexadecimal characters of a SHA-1 digest and checks the returned suffixes locally. Zero-count padded entries are ignored. A failed or malformed check returns 503 and leaves the account uncreated.
+
+Password storage uses bcrypt with cost 12. For inputs exceeding 72 UTF-8 bytes, Tracelyt first hashes the full password with the unique bcrypt salt using SHA-384 and encodes the result as Base64. A version prefix identifies this format. Existing bcrypt hashes continue to work without a reset. Login checks the stored hash locally and skips signup screening.
+
+### Workspace endpoints
+
 | Method             | Path                          | Purpose                           |
 | ------------------ | ----------------------------- | --------------------------------- |
 | GET                | /health                       | Database readiness                |

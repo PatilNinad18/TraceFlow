@@ -67,3 +67,15 @@ When finished with your disposable test container, stop it with `docker stop tra
 - The frontend suite passed all 27 tests using one test worker. An initial concurrent run encountered two worker startup timeouts. The subsequent run completed without errors.
 - ESLint, TypeScript checks and production builds passed in both workspaces. Vite reported its large-chunk warning for the editor and application bundles.
 - A local mixed Python and JavaScript/TypeScript portfolio checkout was analyzed directly by the engine, producing 59 source files (7 Python), 89 resolved edges (10 Python) and two cycles. The result included `backend/app.py` importing `backend/answer.py` and `backend/answer.py` importing `backend/planning.py`.
+
+## Multi-user verification
+
+- The complete suite passed 80 backend tests and 30 frontend tests with no skips. The separate production-cookie backend run also passed all 80 tests.
+- Supertest verified signup, login, generic credential errors, normalized emails, CSRF checks, expired credentials, refresh replay, logout and throttling. Two accounts independently imported the same GitHub URL, ZIP and demo. Direct resource IDs, mutations, dashboard totals and history were tested for isolation.
+- The frontend tests exercised session restoration, protected navigation, signup validation, empty workspaces, account switching and concurrent refresh requests.
+- A disposable replica set with synthetic records verified the index replacement, read-only migration preview and transactional assignment of all five owned collections. Existing unassigned data remained hidden during the isolation tests.
+- Lint, TypeScript and both production builds passed. A local Vite preview proxied requests to the compiled Express application with isolated MongoDB. It verified the landing page, anonymous rejection, signup, both production cookie headers, profile retrieval, the empty dashboard and logout revocation.
+
+## Password policy
+
+The signup tests cover the 7, 8, 1,024 and 1,025 character boundaries, common choices, breached passwords, padded hash ranges and unavailable or malformed responses. The breach API is mocked during automated tests. Database tests verify login with an existing bcrypt hash, long Unicode passwords and rejection of a different suffix beyond the first 72 bytes. Frontend tests cover the signup hint, validation and server error feedback.

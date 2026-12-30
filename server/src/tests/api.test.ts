@@ -1,9 +1,25 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import request from "supertest";
-import { app } from "../app.js";
+import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 import { githubUrl } from "../validators/repository.js";
 import { metadata } from "../services/github.js";
 import { Repository, Issue, Analysis, File } from "../models/index.js";
+import { createSession } from "../services/auth.js";
+import { RefreshSession } from "../models/auth.js";
+import { agent } from "./session-fixture.js";
+import { env } from "../config/env.js";
+const userId = "507f1f77bcf86cd799439012";
+let accessCookie: string;
+const api = () => agent().set("Cookie", accessCookie);
+beforeEach(async () => {
+  vi.spyOn(RefreshSession, "create").mockResolvedValue({} as never);
+  vi.spyOn(RefreshSession, "exists").mockResolvedValue({
+    _id: userId,
+  } as never);
+  const session = await createSession(userId);
+  accessCookie =
+    (env.CLIENT_ORIGIN.startsWith("https:") ? "__Host-" : "") +
+    "tracelyt_access=" +
+    session.access;
+});
 afterEach(() => vi.restoreAllMocks());
 const id = "507f1f77bcf86cd799439011";
 describe("validation", () => {
@@ -16,18 +32,14 @@ describe("validation", () => {
     ).toBe(false);
   });
   test("rejects invalid ID and payload", async () => {
-    expect((await request(app).get("/api/repositories/invalid")).status).toBe(
+    expect((await api().get("/api/repositories/invalid")).status).toBe(400);
+    expect((await api().post("/api/issues").send({ title: "" })).status).toBe(
       400,
     );
-    expect(
-      (await request(app).post("/api/issues").send({ title: "" })).status,
-    ).toBe(400);
   });
   test("missing repository", async () => {
-    vi.spyOn(Repository, "findById").mockResolvedValueOnce(null);
-    expect((await request(app).get("/api/repositories/" + id)).status).toBe(
-      404,
-    );
+    vi.spyOn(Repository, "findOne").mockResolvedValueOnce(null);
+    expect((await api().get("/api/repositories/" + id)).status).toBe(404);
   });
 });
 describe("GitHub", () => {
@@ -64,40 +76,48 @@ describe("GitHub", () => {
 describe("persistence orchestration", () => {
   test("returns saved cycles for a complete analysis", async () => {
     const cycles = [{ path: ["a.js", "b.js", "a.js"], length: 2 }];
-    vi.spyOn(Analysis, "findById").mockResolvedValue({ status: "complete", cycles });
-    const response = await request(app).get(`/api/analyses/${id}/cycles`);
+    vi.spyOn(Analysis, "findOne").mockResolvedValue(
+      new Analysis({ status: "complete", cycles }),
+    );
+    const response = await api().get(`/api/analyses/${id}/cycles`);
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual(cycles);
   });
 
   test("reports unavailable cycles for an incomplete analysis", async () => {
     const message = "Analysis is incomplete";
-    vi.spyOn(Analysis, "findById").mockResolvedValue({ status: "incomplete", message });
-    const response = await request(app).get(`/api/analyses/${id}/cycles`);
+    vi.spyOn(Analysis, "findOne").mockResolvedValue(
+      new Analysis({ status: "incomplete", message }),
+    );
+    const response = await api().get(`/api/analyses/${id}/cycles`);
     expect(response.status).toBe(409);
     expect(response.body.error.message).toBe(message);
   });
 
   test("issue missing", async () => {
-    vi.spyOn(Issue, "findById").mockResolvedValue(null);
-    expect((await request(app).get("/api/issues/" + id)).status).toBe(404);
+    vi.spyOn(Issue, "findOne").mockResolvedValue(null);
+    expect((await api().get("/api/issues/" + id)).status).toBe(404);
   });
   test("issue update and deletion", async () => {
-    vi.spyOn(Issue, "findByIdAndUpdate").mockResolvedValue({
+    vi.spyOn(Issue, "findOneAndUpdate").mockResolvedValue({
       status: "Resolved",
     });
-    vi.spyOn(Issue, "findByIdAndDelete").mockResolvedValue({ _id: id });
+    vi.spyOn(Issue, "findOneAndDelete").mockResolvedValue(
+      new Issue({ _id: id }),
+    );
     expect(
       (
-        await request(app)
+        await api()
           .patch("/api/issues/" + id)
           .send({ status: "Resolved" })
       ).body.data.status,
     ).toBe("Resolved");
-    expect((await request(app).delete("/api/issues/" + id)).status).toBe(200);
+    expect((await api().delete("/api/issues/" + id)).status).toBe(200);
   });
   test("repository deletion calls dependent cleanup", async () => {
-    vi.spyOn(Repository, "findById").mockResolvedValue({ _id: id });
+    vi.spyOn(Repository, "findOne").mockResolvedValue(
+      new Repository({ _id: id }),
+    );
     const find = vi.spyOn(Analysis, "find");
     find.mockReturnValue({
       select: () => Promise.resolve([{ _id: id }]),
@@ -118,9 +138,10 @@ describe("persistence orchestration", () => {
       acknowledged: true,
       deletedCount: 1,
     });
-    expect((await request(app).delete("/api/repositories/" + id)).status).toBe(
-      200,
-    );
-    expect(File.deleteMany).toHaveBeenCalled();
+    expect((await api().delete("/api/repositories/" + id)).status).toBe(200);
+    expect(File.deleteMany).toHaveBeenCalledWith({
+      userId,
+      analysisId: { $in: [id] },
+    });
   });
 });
